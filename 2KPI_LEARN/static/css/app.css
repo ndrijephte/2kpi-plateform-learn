@@ -1275,3 +1275,13 @@ main{overflow-wrap:break-word}
 }
 /* Interrupteur jour/nuit : zone tactile élargie sans grossir le dessin */
 @media (max-width:1024px),(pointer:coarse){.bascule-theme{position:relative}.bascule-theme::after{content:"";position:absolute;inset:-8px -4px}}
+
+/* Mode nuit : descriptions de ressources et messages lisibles (couleurs auparavant figées en clair) */
+html[data-theme=dark] .res-consignes{background:linear-gradient(135deg,rgba(242,182,76,.14),rgba(242,182,76,.06));border-color:rgba(242,182,76,.35);
+  color:#f3e6cf}
+html[data-theme=dark] .res-consignes strong{color:var(--amber)}
+html[data-theme=dark] .msg-info,html[data-theme=dark] .msg-warning{background:rgba(242,182,76,.12);border-color:rgba(242,182,76,.35);color:#f3e6cf}
+html[data-theme=dark] .commentaire{color:#f3e6cf}
+/* Infobulles : fond clair sur l'interface sombre pour un contraste net */
+html[data-theme=dark] .info-bulle[data-info]::after,html[data-theme=dark] .voyant[data-info]::after{
+  background:#e8eef5;color:#0d2032;box-shadow:0 10px 28px rgba(0,0,0,.5)}

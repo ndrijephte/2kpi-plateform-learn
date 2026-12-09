@@ -20,16 +20,18 @@
       donnees.append(c.name, c.value);
     });
     fieldset.classList.add("en-envoi");
-    return fetch(form.action || location.href, {
+    // Pas form.action : le champ caché name="action" le masque (le formulaire n'a pas d'attribut action)
+    var url = form.getAttribute("action") || location.pathname + location.search;
+    return fetch(url, {
       method: "POST", body: donnees, credentials: "same-origin",
       headers: { "X-Requested-With": "fetch", "Accept": "application/json" }
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       return r.json();
     }).then(function (rep) {
-      afficher(rep);
-      if (rep.aide_signalee) signaler("Ton formateur est prévenu");
-      else signaler("Enregistré");
+      if (!rep || !rep.ok) throw new Error("réponse");
+      signaler(rep.aide_signalee ? "Ton formateur est prévenu" : "Enregistré");
+      try { afficher(rep); } catch (e) { /* l'enregistrement a réussi : seul l'affichage n'a pas suivi */ }
     }).catch(function () {
       signaler("Échec de l'enregistrement : réessaie", true);
     }).then(function () { fieldset.classList.remove("en-envoi"); });
