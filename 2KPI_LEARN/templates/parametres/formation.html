@@ -1,81 +1,117 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load static ui %}
 {% block title %}Paramètres - {{ formation.titre }}{% endblock %}
 {% block crumbs %}{% include "parametres/_fil.html" %}{% endblock %}
 {% block content %}
-{% include "parametres/_tete.html" with titre_page=formation.titre sous_titre="Modules de la formation : clique sur un module pour paramétrer ses séances et compétences, ou modifie tout d'un coup dans Excel (Exporter, puis Importer)." actions_tpl="parametres/_actions_formation.html" %}
-<div class="grid-2">
-  <div>
-    <div class="table-wrap">
-      <table class="tbl">
-        <thead><tr><th class="num">Ordre</th><th>Module</th><th class="num">Séances</th><th class="num">Compétences</th><th></th></tr></thead>
-        <tbody>
-        {% for m in modules %}
-          <tr>
-            <td class="num">{{ m.ordre }}</td>
-            <td><a href="{% url 'core:module' m.pk %}"><span class="pill">{{ m.code }}</span> <strong>{{ m.titre }}</strong></a></td>
-            <td class="num">{{ m.nb_seances }}</td><td class="num">{{ m.nb_competences }}</td>
-            <td><div class="actions"><a class="btn btn-sm btn-secondary" href="{% url 'core:module' m.pk %}">{% icon "sliders" size=14 %}<span class="sr-only">Paramétrer</span></a>
-              {% include "partials/supprimer.html" with modele="module" pk=m.pk next=request.path quoi=m.code %}</div></td>
-          </tr>
-        {% empty %}<tr><td colspan="5"><div class="empty"><strong>Aucun module</strong>Ajoute le premier avec le formulaire.</div></td></tr>{% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-  <div>
-    <details class="card panel" {% if module_form.errors %}open{% endif %} open>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "plus" size=18 %} Ajouter un module</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <form method="post" class="stack-sm">{% csrf_token %}<input type="hidden" name="quoi" value="module">
-        {% include "partials/form_fields.html" with form=module_form %}
-        <button class="btn" type="submit">{% icon "plus" size=16 %} Ajouter</button>
-      </form>
-    </details>
-    <details class="card panel" {% if form.errors %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "sliders" size=18 %} Informations de la formation</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <form method="post" class="stack-sm">{% csrf_token %}<input type="hidden" name="quoi" value="formation">
-        {% include "partials/form_fields.html" %}
-        <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer</button>
-      </form>
-    </details>
+{% include "parametres/_tete.html" with titre_page=formation.titre sous_titre="Modules, réglages, prérequis et grille d'évaluation. Pour tout modifier d'un coup : Exporter, compléter dans Excel, Importer." actions_tpl="parametres/_actions_formation.html" %}
 
-  </div>
+<div class="bilan">
+  <ul class="voyants" aria-label="État du paramétrage">
+    <li>{% if formation.active %}<span class="voyant voyant-ok" tabindex="0" data-info="Formation active : elle peut accueillir des sessions.">Active</span>{% else %}<a class="voyant voyant-off" href="#informations" data-info="Inactive : coche « Active » dans Informations pour lancer des sessions.">Inactive</a>{% endif %}</li>
+    {% for v in voyants %}<li>{% include "partials/voyant.html" %}</li>{% endfor %}
+  </ul>
+  {% include "partials/jauge.html" with valeur=progression libelle="Paramétrage" %}
 </div>
-<div class="panneaux-larges">
-  <div>
-    <details class="card panel" {% if prerequis_formset.is_bound %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "list-checks" size=18 %} Prérequis <small class="muted">({{ formation.prerequis.count }})</small></h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <p class="muted"><small>Ce que l'apprenant doit avoir avant ou pendant la formation (compte, logiciel, matériel). Un prérequis <strong>obligatoire</strong> doit être « OK » pour confirmer l'inscription.</small></p>
-      <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="prerequis">
-        {{ prerequis_formset.management_form }}{{ prerequis_formset.non_form_errors }}
-        <div class="table-scroll"><table class="tbl choix-tbl">
-          <thead><tr><th>Prérequis</th><th class="col-correct">Obligatoire</th><th class="num col-ordre">Ordre</th><th class="num col-ordre">Retirer</th></tr></thead>
-          <tbody>{% for f in prerequis_formset %}<tr>{{ f.id }}
-            <td>{{ f.libelle }}{{ f.libelle.errors }}</td><td class="col-correct">{{ f.obligatoire }}</td>
-            <td class="num col-ordre">{{ f.ordre }}</td><td class="num">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
-          </tbody>
-        </table></div>
-        <p class="muted"><small>Lignes vides ignorées ; enregistre pour obtenir de nouvelles lignes.</small></p>
-        <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer les prérequis</button>
-      </form>
-    </details>
+
+<nav class="onglets" role="tablist" aria-label="Rubriques de la formation" data-onglets>
+  <a href="#modules" role="tab" id="o-modules" aria-controls="modules"{% if onglet == "modules" %} data-actif{% endif %}>{% icon "layers" size=16 %} Modules <span class="compte">{{ modules|length }}</span></a>
+  <a href="#informations" role="tab" id="o-informations" aria-controls="informations"{% if onglet == "informations" %} data-actif{% endif %}>{% icon "sliders" size=16 %} Informations{% if form.errors %} <span class="voyant voyant-ko voyant-mini"><span class="sr-only">erreurs</span></span>{% endif %}</a>
+  <a href="#prerequis" role="tab" id="o-prerequis" aria-controls="prerequis"{% if onglet == "prerequis" %} data-actif{% endif %}>{% icon "list-checks" size=16 %} Prérequis <span class="compte">{{ bilan.nb_prerequis }}</span></a>
+  <a href="#grille" role="tab" id="o-grille" aria-controls="grille"{% if onglet == "grille" %} data-actif{% endif %}>{% icon "gauge" size=16 %} Grille d'évaluation <span class="compte">{{ bilan.poids_grille|default:0 }} %</span></a>
+</nav>
+
+<section class="panneau" id="modules" role="tabpanel" aria-labelledby="o-modules">
+  <h2 class="panneau-titre section-title">{% icon "layers" size=18 %} Modules</h2>
+  <ul class="lignes">
+    {% for m in modules %}
+    <li class="ligne-item">
+      <span class="code">{{ m.code }}</span>
+      <div>
+        <a class="titre" href="{% url 'core:module' m.pk %}">{{ m.titre }}</a>
+        <div class="sous">
+          <span>{% icon "calendar-days" size=13 %} {{ m.nb_seances }} séance{{ m.nb_seances|pluralize }}</span>
+          <span>{% icon "target" size=13 %} {{ m.nb_competences }} compétence{{ m.nb_competences|pluralize }}</span>
+          <span>{% icon "clock" size=13 %} semaine {{ m.ordre }} par défaut</span>
+        </div>
+      </div>
+      <div class="voyants-mini" aria-label="État du module">{% for v in m.voyants %}{% include "partials/voyant.html" with mini=True %}{% endfor %}</div>
+      <div class="actions">
+        <a class="btn btn-sm btn-secondary" href="{% url 'core:module' m.pk %}">{% icon "chevron-right" size=14 %}<span class="sr-only">Paramétrer {{ m.code }}</span></a>
+        {% include "partials/supprimer.html" with modele="module" pk=m.pk next=request.path quoi=m.code %}
+      </div>
+    </li>
+    {% empty %}
+    <li class="lignes-vide"><strong>Aucun module</strong>Ajoute le premier ci-dessous, ou importe un classeur Excel.</li>
+    {% endfor %}
+  </ul>
+  <details class="ajout-rapide"{% if module_form.errors or not modules %} open{% endif %}>
+    <summary>{% icon "plus" size=16 %} Ajouter un module</summary>
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="module">
+      {% if module_form.non_field_errors %}<ul class="errorlist nonfield">{% for e in module_form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      <div class="form-ligne">
+        {% for field in module_form %}
+        <div class="field{% if field.name == 'titre' %} field-large{% endif %}">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+          {% if field.name == "nb_seances" %}<div class="help">Créneaux du module précédent.</div>{% endif %}{{ field.errors }}
+        </div>{% endfor %}
+      </div>
+      <button class="btn" type="submit">{% icon "plus" size=16 %} Ajouter le module</button>
+    </form>
+  </details>
+</section>
+
+<section class="panneau" id="informations" role="tabpanel" aria-labelledby="o-informations">
+  <h2 class="panneau-titre section-title">{% icon "sliders" size=18 %} Informations</h2>
+  <div class="card">
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="formation">
+      {% if form.non_field_errors %}<ul class="errorlist nonfield">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% for titre, icone, champs in form.groupes %}
+      <fieldset class="groupe"><legend>{% icon icone size=16 %} {{ titre }}</legend>
+        <div class="form-grid">{% for field in champs %}{% include "partials/champ.html" %}{% endfor %}</div>
+      </fieldset>{% endfor %}
+      <div class="btn-row"><button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer</button></div>
+    </form>
   </div>
-  <div>
-    <details class="card panel" {% if criteres_formset.is_bound %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "gauge" size=18 %} Grille d'évaluation du projet <small class="muted">({{ formation.criteres.count }} critères)</small></h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <p class="muted"><small>Chaque critère est noté sur 20 ; les poids totalisent 100 %. La note de projet compte pour {{ formation.poids_projet }} % de la note finale (contrôle continu {{ formation.poids_continu }} %, soutenance {{ formation.poids_soutenance }} % - réglables dans « Informations de la formation »). Sans critère, la note finale se calcule sans projet.</small></p>
-      <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="criteres">
-        {{ criteres_formset.management_form }}{{ criteres_formset.non_form_errors }}
-        <div class="table-scroll"><table class="tbl choix-tbl">
-          <thead><tr><th>Critère</th><th class="num col-ordre">Poids&nbsp;(%)</th><th class="num col-ordre">Ordre</th><th class="num col-ordre">Retirer</th></tr></thead>
-          <tbody>{% for f in criteres_formset %}<tr>{{ f.id }}
-            <td>{{ f.libelle }}{{ f.libelle.errors }}</td><td class="num col-ordre">{{ f.poids }}{{ f.poids.errors }}</td>
-            <td class="num col-ordre">{{ f.ordre }}</td><td class="num">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
-          </tbody>
-        </table></div>
+</section>
+
+<section class="panneau" id="prerequis" role="tabpanel" aria-labelledby="o-prerequis">
+  <h2 class="panneau-titre section-title">{% icon "list-checks" size=18 %} Prérequis</h2>
+  <div class="card">
+    <p class="muted"><small>Ce que l'apprenant doit avoir avant ou pendant la formation (compte, logiciel, matériel). Un prérequis <strong>obligatoire</strong> doit être « OK » pour confirmer l'inscription.</small></p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="prerequis">
+      {{ prerequis_formset.management_form }}{{ prerequis_formset.non_form_errors }}
+      <div class="table-scroll"><table class="tbl choix-tbl">
+        <thead><tr><th>Prérequis</th><th class="col-correct">Obligatoire</th><th class="num col-ordre">Ordre</th><th class="num col-ordre">Retirer</th></tr></thead>
+        <tbody>{% for f in prerequis_formset %}<tr>{{ f.id }}
+          <td>{{ f.libelle }}{{ f.libelle.errors }}</td><td class="col-correct">{{ f.obligatoire }}</td>
+          <td class="num col-ordre">{{ f.ordre }}</td><td class="num">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
+        </tbody>
+      </table></div>
+      <p class="muted"><small>Lignes vides ignorées ; enregistre pour obtenir de nouvelles lignes.</small></p>
+      <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer les prérequis</button>
+    </form>
+  </div>
+</section>
+
+<section class="panneau" id="grille" role="tabpanel" aria-labelledby="o-grille">
+  <h2 class="panneau-titre section-title">{% icon "gauge" size=18 %} Grille d'évaluation du projet</h2>
+  <div class="card">
+    <p class="muted"><small>Chaque critère est noté sur 20 ; les poids totalisent 100 %. La note de projet compte pour {{ formation.poids_projet }} % de la note finale (contrôle continu {{ formation.poids_continu }} %, soutenance {{ formation.poids_soutenance }} % - réglables dans <a href="#informations">Informations</a>). Sans critère, la note finale se calcule sans projet.</small></p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="criteres">
+      {{ criteres_formset.management_form }}{{ criteres_formset.non_form_errors }}
+      <div class="table-scroll"><table class="tbl choix-tbl">
+        <thead><tr><th>Critère</th><th class="num col-ordre">Poids&nbsp;(%)</th><th class="num col-ordre">Ordre</th><th class="num col-ordre">Retirer</th></tr></thead>
+        <tbody>{% for f in criteres_formset %}<tr>{{ f.id }}
+          <td>{{ f.libelle }}{{ f.libelle.errors }}</td><td class="num col-ordre">{{ f.poids }}{{ f.poids.errors }}</td>
+          <td class="num col-ordre">{{ f.ordre }}</td><td class="num">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
+        </tbody>
+      </table></div>
+      <div class="total-grille">
+        <span class="voyant voyant-off" tabindex="0" data-total-poids data-info="Total des poids">Total : <b data-valeur>{{ bilan.poids_grille|default:0 }} %</b></span>
         <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer la grille</button>
-      </form>
-    </details>
+      </div>
+    </form>
   </div>
-</div>
+</section>
+<script src="{% static 'js/parametres.js' %}" defer></script>
 {% endblock %}

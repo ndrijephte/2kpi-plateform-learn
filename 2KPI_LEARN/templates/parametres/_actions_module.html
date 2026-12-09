@@ -1,0 +1,5 @@
+{% load ui %}
+<div class="voisins">
+  {% if precedent %}<a class="btn btn-secondary" href="{% url 'core:module' precedent.pk %}" title="{{ precedent.code }} - {{ precedent.titre }}">{% icon "arrow-left" size=16 %} {{ precedent.code }}</a>{% endif %}
+  {% if suivant %}<a class="btn btn-secondary" href="{% url 'core:module' suivant.pk %}" title="{{ suivant.code }} - {{ suivant.titre }}">{{ suivant.code }} {% icon "arrow-right" size=16 %}</a>{% endif %}
+</div>

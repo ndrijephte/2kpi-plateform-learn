@@ -1,68 +1,91 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load static ui %}
 {% block title %}Paramètres - {{ module.code }}{% endblock %}
 {% block crumbs %}{% include "parametres/_fil.html" %}{% endblock %}
 {% block content %}
-{% include "parametres/_tete.html" with titre_page=module.code|add:" - "|add:module.titre sous_titre="Chaque séance porte son propre créneau : semaine, jour, heure, durée, mode et lieu." %}
+{% include "parametres/_tete.html" with titre_page=module.code|add:" - "|add:module.titre sous_titre="Chaque séance porte son créneau (semaine, jour, heure, durée, mode, lieu) : c'est lui qui date l'agenda des sessions." actions_tpl="parametres/_actions_module.html" %}
 
-<div class="card-head"><h2 class="section-title">{% icon "calendar-days" size=18 %} Séances</h2></div>
-<div class="table-wrap">
-  <table class="tbl">
-    <thead><tr><th class="num">#</th><th>Séance</th><th>Créneau</th><th>Mode</th><th></th></tr></thead>
-    <tbody>
+<div class="bilan">
+  <ul class="voyants" aria-label="État du module">{% for v in voyants %}<li>{% include "partials/voyant.html" %}</li>{% endfor %}</ul>
+  {% include "partials/jauge.html" with valeur=progression libelle="Module" %}
+</div>
+
+<nav class="onglets" role="tablist" aria-label="Rubriques du module" data-onglets>
+  <a href="#seances" role="tab" id="o-seances" aria-controls="seances"{% if onglet == "seances" %} data-actif{% endif %}>{% icon "calendar-days" size=16 %} Séances <span class="compte">{{ seances|length }}</span></a>
+  <a href="#competences" role="tab" id="o-competences" aria-controls="competences"{% if onglet == "competences" %} data-actif{% endif %}>{% icon "target" size=16 %} Compétences <span class="compte">{{ competences|length }}</span></a>
+  <a href="#informations" role="tab" id="o-informations" aria-controls="informations"{% if onglet == "informations" %} data-actif{% endif %}>{% icon "sliders" size=16 %} Informations</a>
+</nav>
+
+<section class="panneau" id="seances" role="tabpanel" aria-labelledby="o-seances">
+  <h2 class="panneau-titre section-title">{% icon "calendar-days" size=18 %} Séances</h2>
+  <ul class="lignes">
     {% for s in seances %}
-      <tr>
-        <td class="num">{{ s.ordre }}</td>
-        <td><strong>{{ s.theme|default:"(sans titre)" }}</strong>{% if s.objectifs %}<br><small class="muted">{{ s.objectifs|truncatechars:90 }}</small>{% endif %}</td>
-        <td>Semaine {{ s.semaine_effective }} · {{ s.get_jour_display }} {{ s.heure_debut|time:"H:i" }}<br><small class="muted">{{ s.duree_prevue_h }} h</small></td>
-        <td>{{ s.get_mode_display }}{% if s.lieu %}<br><small class="muted">{{ s.lieu }}</small>{% endif %}</td>
-        <td><div class="actions"><a class="btn btn-sm btn-secondary" href="{% url 'core:modifier' 'seance' s.pk %}?next={{ request.path|urlencode }}">{% icon "sliders" size=14 %} Modifier</a>
-          {% include "partials/supprimer.html" with modele="seance" pk=s.pk next=request.path quoi=s.theme|default:"cette séance" %}</div></td>
-      </tr>
-    {% empty %}<tr><td colspan="5"><div class="empty"><strong>Aucune séance</strong></div></td></tr>{% endfor %}
-    </tbody>
-  </table>
-</div>
+    <li class="ligne-item">
+      <span class="code">{{ s.ordre }}</span>
+      <div>
+        <a class="titre" href="{% url 'core:modifier' 'seance' s.pk %}?next={{ request.path|urlencode }}">{{ s.theme|default:"Séance sans thème" }}</a>
+        <div class="sous">
+          <span class="creneau">{% icon "calendar" size=12 %} Semaine {{ s.semaine_effective }} · {{ s.get_jour_display }}</span>
+          <span class="creneau">{% icon "clock" size=12 %} {{ s.heure_debut|time:"H:i" }} · {{ s.duree_prevue_h|floatformat:"-1" }} h</span>
+          <span class="creneau">{% if s.mode == "presentiel" %}{% icon "map-pin" size=12 %}{% else %}{% icon "video" size=12 %}{% endif %} {{ s.get_mode_display }}{% if s.lieu %} · {{ s.lieu }}{% endif %}</span>
+        </div>
+      </div>
+      <div class="voyants-mini" aria-label="État de la séance">{% for v in s.voyants %}{% include "partials/voyant.html" with mini=True %}{% endfor %}</div>
+      <div class="actions">
+        <a class="btn btn-sm btn-secondary" href="{% url 'core:modifier' 'seance' s.pk %}?next={{ request.path|urlencode }}">{% icon "pencil" size=14 %}<span class="sr-only">Modifier la séance {{ s.ordre }}</span></a>
+        {% include "partials/supprimer.html" with modele="seance" pk=s.pk next=request.path quoi=s.theme|default:"cette séance" %}
+      </div>
+    </li>
+    {% empty %}
+    <li class="lignes-vide"><strong>Aucune séance</strong>Ajoute la première ci-dessous.</li>
+    {% endfor %}
+  </ul>
+  <details class="ajout-rapide"{% if onglet == "seances" or not seances %} open{% endif %}>
+    <summary>{% icon "plus" size=16 %} Ajouter une séance</summary>
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="seance">
+      <div class="form-grid">{% include "partials/form_fields.html" with form=seance_form %}</div>
+      <button class="btn" type="submit">{% icon "plus" size=16 %} Ajouter la séance</button>
+    </form>
+  </details>
+  <p class="muted stack-sm"><small>{% icon "info" size=14 %} Les nouvelles sessions prennent directement ces créneaux. Pour une session déjà planifiée : « Appliquer le paramétrage » dans son planning (seules les séances encore « planifiées » sont recalées).</small></p>
+</section>
 
-<div class="grid-2 stack">
-  <div>
-    <details class="card panel" {% if ouvrir == "seance" %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "plus" size=18 %} Ajouter une séance</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <form method="post" class="stack-sm">{% csrf_token %}<input type="hidden" name="quoi" value="seance">
-        <div class="form-grid">{% include "partials/form_fields.html" with form=seance_form %}</div>
-        <button class="btn" type="submit">{% icon "plus" size=16 %} Ajouter la séance</button>
-      </form>
-    </details>
-    <div class="card">
-      <h2 class="section-title">{% icon "target" size=18 %} Compétences</h2>
-      <ul class="list">
-        {% for c in competences %}
-        <li class="list-item"><span class="pill">{{ c.code }}</span><span class="grow">{{ c.libelle }}<small class="muted"> · niveau visé {{ c.niveau_vise }}/4</small></span>
-          <a class="btn btn-sm btn-secondary" href="{% url 'core:modifier' 'competence' c.pk %}?next={{ request.path|urlencode }}">{% icon "sliders" size=14 %}<span class="sr-only">Modifier</span></a>
-          {% include "partials/supprimer.html" with modele="competence" pk=c.pk next=request.path quoi=c.code %}</li>
-        {% empty %}<li class="list-item muted">Aucune compétence.</li>{% endfor %}
-      </ul>
-      <details class="panel stack-sm" {% if ouvrir == "competence" %}open{% endif %}>
-        <summary class="link">{% icon "plus" size=14 %} Ajouter une compétence</summary>
-        <form method="post" class="stack-sm">{% csrf_token %}<input type="hidden" name="quoi" value="competence">
-          {% include "partials/form_fields.html" with form=comp_form %}
-          <button class="btn btn-sm" type="submit">{% icon "plus" size=14 %} Ajouter</button>
-        </form>
-      </details>
-    </div>
+<section class="panneau" id="competences" role="tabpanel" aria-labelledby="o-competences">
+  <h2 class="panneau-titre section-title">{% icon "target" size=18 %} Compétences</h2>
+  <ul class="lignes">
+    {% for c in competences %}
+    <li class="ligne-item">
+      <span class="code">{{ c.code }}</span>
+      <div><a class="titre" href="{% url 'core:modifier' 'competence' c.pk %}?next={{ request.path|urlencode }}">{{ c.libelle }}</a></div>
+      <span class="voyant voyant-ok" tabindex="0" data-info="Niveau visé en fin de formation (1 Découverte · 2 Accompagné · 3 Autonome guidé · 4 Autonome expert).">Niveau {{ c.niveau_vise }}/4</span>
+      <div class="actions">{% include "partials/supprimer.html" with modele="competence" pk=c.pk next=request.path quoi=c.code %}</div>
+    </li>
+    {% empty %}
+    <li class="lignes-vide"><strong>Aucune compétence</strong>Sans compétence, le bilan de compétences des apprenants reste vide.</li>
+    {% endfor %}
+  </ul>
+  <details class="ajout-rapide"{% if onglet == "competences" or not competences %} open{% endif %}>
+    <summary>{% icon "plus" size=16 %} Ajouter une compétence</summary>
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="competence">
+      <div class="form-ligne">
+        {% for field in comp_form %}
+        <div class="field{% if field.name == 'libelle' %} field-large{% endif %}">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}
+        </div>{% endfor %}
+      </div>
+      <button class="btn" type="submit">{% icon "plus" size=16 %} Ajouter la compétence</button>
+    </form>
+  </details>
+</section>
+
+<section class="panneau" id="informations" role="tabpanel" aria-labelledby="o-informations">
+  <h2 class="panneau-titre section-title">{% icon "sliders" size=18 %} Informations</h2>
+  <div class="card" style="max-width:640px">
+    <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="module">
+      {% include "partials/form_fields.html" %}
+      <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer</button>
+    </form>
   </div>
-  <div>
-    <details class="card panel" {% if ouvrir == "module" %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "layers" size=18 %} Informations du module</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <form method="post" class="stack-sm">{% csrf_token %}<input type="hidden" name="quoi" value="module">
-        {% include "partials/form_fields.html" %}
-        <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer</button>
-      </form>
-    </details>
-    <div class="card">
-      <h2 class="section-title">{% icon "info" size=18 %} Effet sur les agendas</h2>
-      <p class="muted"><small>Les nouvelles promotions utilisent directement ces créneaux. Pour une promotion déjà planifiée, le formateur ou l'admin clique sur « Appliquer le paramétrage » dans son planning : seules les séances encore « planifiées » sont recalées.</small></p>
-    </div>
-  </div>
-</div>
+</section>
+<script src="{% static 'js/parametres.js' %}" defer></script>
 {% endblock %}

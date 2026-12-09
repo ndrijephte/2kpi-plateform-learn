@@ -1,6 +1,6 @@
 {% load ui %}
 <a class="btn btn-secondary" href="{% url 'core:formation_excel' formation.pk %}">{% icon "sheet" size=16 %} Exporter en Excel</a>
-<a class="btn btn-secondary" href="{% url 'core:formations' %}#import">{% icon "upload" size=16 %} Importer</a>
+<a class="btn btn-secondary" href="{% url 'core:formations' %}?importer=1">{% icon "upload" size=16 %} Importer</a>
 <form method="post" action="{% url 'core:formation_dupliquer' formation.pk %}">{% csrf_token %}
   <button class="btn btn-secondary" type="submit" title="Copie inactive : modules, séances, objectifs, compétences, prérequis et grille">{% icon "copy" size=16 %} Dupliquer</button>
 </form>

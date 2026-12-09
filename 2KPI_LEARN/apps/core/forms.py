@@ -25,6 +25,18 @@ def parametres_form(section):
 
 
 class FormationForm(forms.ModelForm):
+    GROUPES = [
+        ("Identité", "book-open", ["titre", "slug", "description", "active"]),
+        ("Catalogue du site vitrine", "globe", ["catalogue", "domaine", "mode", "duree_type", "resume",
+                                                "prix_indicatif", "afficher_prix"]),
+        ("Validation et note finale", "award", ["seuil_assiduite", "note_minimale", "poids_continu", "poids_projet",
+                                                "poids_soutenance"]),
+    ]
+
+    def groupes(self):
+        """Champs rangés par thème pour l'affichage : (titre, icône, champs liés)."""
+        return [(titre, icone, [self[c] for c in champs if c in self.fields]) for titre, icone, champs in self.GROUPES]
+
     class Meta:
         model = Formation
         fields = ["titre", "slug", "description", "active", "catalogue", "domaine", "mode", "duree_type", "resume",

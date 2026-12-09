@@ -1,48 +1,98 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load static ui %}
 {% block title %}Paramètres - Formations{% endblock %}
 {% block crumbs %}{% include "parametres/_fil.html" %}{% endblock %}
 {% block content %}
-{% include "parametres/_tete.html" with titre_page="Formations & séances" sous_titre="Catalogue : formations, modules, séances (créneaux) et compétences. Le plus rapide : remplir un classeur Excel et l'importer." %}
-<div class="grid-2">
-  <div class="table-wrap">
-    <table class="tbl">
-      <thead><tr><th>Formation</th><th class="num">Modules</th><th class="num">Séances</th><th class="num">Sessions</th><th>État</th><th><span class="sr-only">Actions</span></th></tr></thead>
-      <tbody>
-      {% for f in formations %}
-        <tr>
-          <td><a href="{% url 'core:formation' f.pk %}"><strong>{{ f.titre }}</strong></a><br><small class="muted">{{ f.slug }}</small></td>
-          <td class="num">{{ f.nb_modules }}</td><td class="num">{{ f.nb_seances }}</td><td class="num">{{ f.nb_promos }}</td>
-          <td>{% if f.active %}<span class="pill pill-ok">Active</span>{% else %}<span class="pill">Inactive</span>{% endif %}</td>
-          <td><div class="actions"><a class="btn btn-sm btn-secondary" href="{% url 'core:formation' f.pk %}">{% icon "sliders" size=14 %} Paramétrer</a>
-            <a class="btn btn-sm btn-secondary" href="{% url 'core:formation_excel' f.pk %}" title="Exporter en Excel">{% icon "sheet" size=14 %}<span class="sr-only">Exporter « {{ f.titre }} » en Excel</span></a>
-            {% include "partials/supprimer.html" with modele="formation" pk=f.pk next=request.path quoi=f.titre %}</div></td>
-        </tr>
-      {% empty %}<tr><td colspan="6"><div class="empty"><strong>Aucune formation</strong>Importe un classeur ou crée la première avec le formulaire.</div></td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <div>
-    <div class="card" id="import">
-      <h2 class="section-title">{% icon "sheet" size=18 %} Importer un classeur Excel</h2>
-      <p class="muted"><small>Une formation complète en un fichier : modules, séances (créneaux et objectifs), compétences, prérequis et grille. Un aperçu s'affiche avant tout enregistrement.</small></p>
-      <ol class="etapes-import">
-        <li><a href="{% url 'core:formation_modele' %}">{% icon "download" size=14 %} Télécharger le modèle vierge</a>, ou exporter une formation existante ({% icon "sheet" size=12 %}) pour la modifier.</li>
-        <li>Le remplir dans Excel, LibreOffice ou Google Sheets (format .xlsx).</li>
-        <li>L'envoyer ci-dessous, vérifier l'aperçu, confirmer.</li>
-      </ol>
-      <form method="post" action="{% url 'core:formations_import' %}" enctype="multipart/form-data" class="stack-sm">{% csrf_token %}
-        {% include "partials/form_fields.html" with form=import_form %}
-        <button class="btn" type="submit">{% icon "upload" size=16 %} Voir l'aperçu</button>
-      </form>
-    </div>
-    <details class="card panel" {% if form.errors %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "plus" size=18 %} Nouvelle formation (saisie)</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
-      <form method="post">{% csrf_token %}
-        {% include "partials/form_fields.html" %}
-        <button class="btn" type="submit">{% icon "plus" size=16 %} Créer</button>
-      </form>
-    </details>
-  </div>
+{% include "parametres/_tete.html" with titre_page="Formations & séances" sous_titre="Le catalogue de ce que 2KPI enseigne. Les voyants signalent ce qu'il reste à compléter : survole-les pour le détail, clique pour y aller." %}
+
+<div class="raccourcis">
+  <button type="button" class="raccourci principal" data-dialogue="dlg-import">
+    <span class="ico-tile">{% icon "upload" size=18 %}</span>
+    <span><strong>Importer un classeur Excel</strong><small>Toute une formation en un fichier</small></span>
+  </button>
+  <a class="raccourci" href="{% url 'core:formation_modele' %}">
+    <span class="ico-tile">{% icon "sheet" size=18 %}</span>
+    <span><strong>Modèle Excel vierge</strong><small>À remplir hors ligne</small></span>
+  </a>
+  <button type="button" class="raccourci" data-dialogue="dlg-nouvelle">
+    <span class="ico-tile coral">{% icon "plus" size=18 %}</span>
+    <span><strong>Nouvelle formation</strong><small>Saisie dans la plateforme</small></span>
+  </button>
 </div>
+
+<div class="formation-grid">
+  {% for f in formations %}
+  <article class="formation-card{% if not f.active %} inactive{% endif %}">
+    <div class="tete">
+      <div>
+        <h3><a href="{% url 'core:formation' f.pk %}">{{ f.titre }}</a></h3>
+        <small class="muted">{{ f.get_domaine_display }} · {{ f.mode }}{% if f.duree_type %} · {{ f.duree_type }}{% endif %}</small>
+      </div>
+      <div class="etats">
+        {% if f.active %}<span class="voyant voyant-ok" tabindex="0" data-info="Formation active : elle peut accueillir des sessions.">Active</span>
+        {% else %}<span class="voyant voyant-off" tabindex="0" data-info="Formation inactive : aucune nouvelle session possible.">Inactive</span>{% endif %}
+      </div>
+    </div>
+    <div class="chiffres">
+      <span>{% icon "layers" size=14 %} <b>{{ f.nb_modules }}</b> module{{ f.nb_modules|pluralize }}</span>
+      <span>{% icon "calendar-days" size=14 %} <b>{{ f.nb_seances }}</b> séance{{ f.nb_seances|pluralize }}</span>
+      <span>{% icon "users" size=14 %} <b>{{ f.nb_promos }}</b> session{{ f.nb_promos|pluralize }}</span>
+      <span>{% icon "globe" size=14 %} {% if f.catalogue %}Au catalogue{% else %}Hors catalogue{% endif %}</span>
+    </div>
+    <ul class="voyants" aria-label="État du paramétrage">{% for v in f.voyants %}<li>{% include "partials/voyant.html" %}</li>{% endfor %}</ul>
+    <div class="pied">
+      {% include "partials/jauge.html" with valeur=f.progression libelle="Paramétrage" %}
+      <div class="actions">
+        <a class="btn btn-sm btn-secondary" href="{% url 'core:formation_excel' f.pk %}" title="Exporter en Excel">{% icon "sheet" size=14 %}<span class="sr-only">Exporter « {{ f.titre }} » en Excel</span></a>
+        {% include "partials/supprimer.html" with modele="formation" pk=f.pk next=request.path quoi=f.titre %}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+  <button type="button" class="carte-nouvelle" data-dialogue="dlg-nouvelle">
+    <span class="ico-tile">{% icon "plus" size=22 %}</span>
+    <strong>Ajouter une formation</strong>
+    <small>{% if formations %}Ou duplique une formation existante depuis sa page.{% else %}Commence par importer un classeur ou crée-la ici.{% endif %}</small>
+  </button>
+</div>
+
+<dialog class="dialogue" id="dlg-import" aria-labelledby="dlg-import-titre"{% if ouvrir == "import" %} data-ouvrir{% endif %}>
+  <div class="dialogue-tete"><h2 class="section-title" id="dlg-import-titre">{% icon "sheet" size=18 %} Importer un classeur Excel</h2>
+    <button type="button" class="icon-btn" data-fermer aria-label="Fermer">{% icon "x" size=18 %}</button></div>
+  <div class="dialogue-corps">
+    <ol class="etapes-import">
+      <li><a href="{% url 'core:formation_modele' %}">{% icon "download" size=14 %} Télécharger le modèle vierge</a>, ou exporter une formation ({% icon "sheet" size=12 %}) pour la modifier.</li>
+      <li>Le remplir dans Excel, LibreOffice ou Google Sheets (format .xlsx).</li>
+      <li>L'envoyer ici : un aperçu s'affiche, rien n'est enregistré avant ta confirmation.</li>
+    </ol>
+    <form method="post" action="{% url 'core:formations_import' %}" enctype="multipart/form-data">{% csrf_token %}
+      {% include "partials/form_fields.html" with form=import_form %}
+      <div class="btn-row"><button class="btn" type="submit">{% icon "upload" size=16 %} Voir l'aperçu</button>
+        <button class="btn btn-secondary" type="button" data-fermer>Annuler</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="dialogue" id="dlg-nouvelle" aria-labelledby="dlg-nouvelle-titre"{% if ouvrir == "nouvelle" %} data-ouvrir{% endif %}>
+  <div class="dialogue-tete"><h2 class="section-title" id="dlg-nouvelle-titre">{% icon "plus" size=18 %} Nouvelle formation</h2>
+    <button type="button" class="icon-btn" data-fermer aria-label="Fermer">{% icon "x" size=18 %}</button></div>
+  <div class="dialogue-corps">
+    <p class="muted"><small>Le titre suffit pour commencer ; tous les réglages restent modifiables ensuite.</small></p>
+    <form method="post">{% csrf_token %}
+      {% for titre, icone, champs in form.groupes %}{% if forloop.first %}
+      <div class="form-grid">{% for field in champs %}{% include "partials/champ.html" %}{% endfor %}</div>
+      <details class="avance"{% if form.errors and not form.titre.errors %} open{% endif %}>
+        <summary>{% icon "sliders" size=16 %} Catalogue, validation et note finale <small class="muted">(valeurs par défaut proposées)</small></summary>
+      {% else %}
+      <fieldset class="groupe stack-sm"><legend>{% icon icone size=16 %} {{ titre }}</legend>
+        <div class="form-grid">{% for field in champs %}{% include "partials/champ.html" %}{% endfor %}</div>
+      </fieldset>{% endif %}{% if forloop.last %}</details>{% endif %}{% endfor %}
+      {% if form.non_field_errors %}<ul class="errorlist nonfield">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      <div class="btn-row"><button class="btn" type="submit">{% icon "plus" size=16 %} Créer la formation</button>
+        <button class="btn btn-secondary" type="button" data-fermer>Annuler</button></div>
+    </form>
+  </div>
+</dialog>
+<noscript><style>dialog.dialogue{display:block;position:static;width:auto;margin:22px 0;box-shadow:var(--shadow);border:1px solid var(--border)}</style></noscript>
+<script src="{% static 'js/parametres.js' %}" defer></script>
 {% endblock %}

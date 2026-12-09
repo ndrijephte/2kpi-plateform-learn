@@ -2,7 +2,7 @@
 import base64
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.db.models.deletion import ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,6 +13,8 @@ from apps.formation.models import Competence, Formation, Module, Seance
 from apps.evaluation.gift import importer_gift
 from apps.evaluation.models import Question, Quiz
 from . import classeur
+from .parametrage import formations_avec_bilan, modules_avec_bilan, progression, voyants_formation, \
+    voyants_module, voyants_seance
 from .forms import (AIDE_TYPES, SECTIONS, CompetenceForm, CriteresFormSet, FormationForm, GiftForm,
                     ImportClasseurForm, IndisponibiliteForm, ModuleForm, PrerequisFormSet, QuestionForm, QuizForm, SeanceForm,
                     choix_formset, parametres_form, verifier_question)
@@ -72,16 +74,18 @@ def formations(request):
         f = form.save()
         messages.success(request, f"Formation « {f.titre} » créée.")
         return redirect("core:formation", pk=f.pk)
-    return _page_formations(request, form, ImportClasseurForm())
+    ouvrir = "nouvelle" if form.errors else "import" if request.GET.get("importer") else ""
+    return _page_formations(request, form, ImportClasseurForm(), ouvrir=ouvrir)
 
 
-def _page_formations(request, form, import_form):
-    liste = Formation.objects.annotate(nb_modules=Count("modules", distinct=True),
-                                       nb_seances=Count("modules__seances", distinct=True),
-                                       nb_promos=Count("promotions", distinct=True)).order_by("titre")
+def _page_formations(request, form, import_form, ouvrir=""):
+    liste = list(formations_avec_bilan().order_by("-active", "titre"))
+    for f in liste:
+        f.voyants = voyants_formation(f)
+        f.progression = progression(f.voyants)
     return render(request, "parametres/formations.html",
-                  {"formations": liste, "form": form, "import_form": import_form, "section": "formations",
-                   "fil": _fil(("Formations & séances", None))})
+                  {"formations": liste, "form": form, "import_form": import_form, "ouvrir": ouvrir,
+                   "section": "formations", "fil": _fil(("Formations & séances", None))})
 
 
 # ---------- Classeur Excel : export, modèle vierge, import (aperçu puis confirmation), duplication ----------
@@ -122,7 +126,7 @@ def formations_import(request):
     else:
         import_form = ImportClasseurForm(request.POST, request.FILES)
         if not import_form.is_valid():
-            return _page_formations(request, FormationForm(), import_form)
+            return _page_formations(request, FormationForm(), import_form, ouvrir="import")
         contenu = import_form.cleaned_data["fichier"].read()
         nom, retirer = import_form.cleaned_data["fichier"].name, import_form.cleaned_data["retirer"]
         rapport = classeur.importer(contenu, retirer)
@@ -155,26 +159,33 @@ def formation(request, pk):
                              instance=Module(formation=f, ordre=f.modules.count() + 1))
     prerequis = PrerequisFormSet(request.POST if quoi == "prerequis" else None, instance=f, prefix="pr")
     criteres = CriteresFormSet(request.POST if quoi == "criteres" else None, instance=f, prefix="cr")
+    url = reverse("core:formation", args=[f.pk])
     if request.method == "POST":
         if form.is_bound and form.is_valid():
             form.save()
             messages.success(request, "Formation mise à jour.")
-            return redirect("core:formation", pk=f.pk)
-        for jeu, libelle in ((prerequis, "Prérequis"), (criteres, "Grille d'évaluation")):
+            return redirect(url + "#informations")
+        for jeu, libelle, onglet in ((prerequis, "Prérequis", "prerequis"), (criteres, "Grille d'évaluation", "grille")):
             if jeu.is_bound and jeu.is_valid():
                 jeu.save()
                 messages.success(request, f"{libelle} enregistré(e).")
-                return redirect("core:formation", pk=f.pk)
+                return redirect(f"{url}#{onglet}")
         if module_form.is_bound and module_form.is_valid():
             m = module_form.save()
             n = m.seances.count()
             messages.success(request, f"Module {m.code} ajouté" + (f" avec {n} séance(s) à compléter." if n else "."))
             return redirect("core:module", pk=m.pk)
-    modules = f.modules.annotate(nb_seances=Count("seances", distinct=True),
-                                 nb_competences=Count("competences", distinct=True)).order_by("ordre")
+    modules = list(modules_avec_bilan(f))
+    for m in modules:
+        m.voyants = voyants_module(m)
+    bilan = formations_avec_bilan().get(pk=f.pk)
+    voyants = voyants_formation(bilan)
     return render(request, "parametres/formation.html", {
         "formation": f, "form": form, "module_form": module_form, "modules": modules,
-        "prerequis_formset": prerequis, "criteres_formset": criteres,
+        "prerequis_formset": prerequis, "criteres_formset": criteres, "bilan": bilan,
+        "voyants": voyants, "progression": progression(voyants),
+        "onglet": {"formation": "informations", "module": "modules", "prerequis": "prerequis",
+                   "criteres": "grille"}.get(quoi, ""),
         "section": "formations", "fil": _fil(*_fil_formation(f, lien=False))})
 
 
@@ -187,17 +198,28 @@ def module(request, pk):
                              instance=Seance(module=m, ordre=m.seances.count() + 1, semaine=m.ordre))
     comp_form = CompetenceForm(request.POST if quoi == "competence" else None,
                                instance=Competence(module=m))
+    onglets = {"seance": "seances", "competence": "competences", "module": "informations"}
     if request.method == "POST":
         for f, msg in ((form, "Module mis à jour."), (seance_form, "Séance ajoutée."),
                        (comp_form, "Compétence ajoutée.")):
             if f.is_bound and f.is_valid():
                 f.save()
                 messages.success(request, msg)
-                return redirect("core:module", pk=m.pk)
+                return redirect(reverse("core:module", args=[m.pk]) + "#" + onglets[quoi])
+    seances = list(m.seances.annotate(nb_objectifs=Count("objectifs_seance",
+                                                         filter=Q(objectifs_seance__actif=True))))
+    for s in seances:
+        s.voyants = voyants_seance(s, s.nb_objectifs)
+    voisins = list(m.formation.modules.order_by("ordre", "code"))
+    rang = next(i for i, x in enumerate(voisins) if x.pk == m.pk)
+    voyants = voyants_module(modules_avec_bilan(m.formation).get(pk=m.pk))
     return render(request, "parametres/module.html", {
         "module": m, "form": form, "seance_form": seance_form, "comp_form": comp_form,
-        "seances": m.seances.all(), "competences": m.competences.all(), "section": "formations",
-        "ouvrir": quoi, "fil": _fil(*_fil_module(m, lien=False))})
+        "seances": seances, "competences": m.competences.all(), "section": "formations",
+        "voyants": voyants, "progression": progression(voyants),
+        "precedent": voisins[rang - 1] if rang else None,
+        "suivant": voisins[rang + 1] if rang + 1 < len(voisins) else None,
+        "onglet": onglets.get(quoi, ""), "fil": _fil(*_fil_module(m, lien=False))})
 
 
 EDITABLES = {

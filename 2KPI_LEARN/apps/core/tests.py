@@ -265,3 +265,46 @@ class ClasseurExcelTests(BaseTest):
         self.assertRedirects(r, reverse("core:module", args=[m.pk]))
         modele = list(self.formation.modules.get(code="M12").seances.values_list("jour", "heure_debut", "mode"))
         self.assertEqual(list(m.seances.values_list("jour", "heure_debut", "mode")), modele)
+
+
+class VoyantsParametrageTests(BaseTest):
+    """Voyants d'état du paramétrage et pages réorganisées en onglets."""
+
+    def test_voyants_formation(self):
+        from apps.core.parametrage import formations_avec_bilan, progression, voyants_formation
+        f = formations_avec_bilan().get(pk=self.formation.pk)
+        etats = {v.libelle: v.etat for v in voyants_formation(f)}
+        self.assertEqual(etats["12 modules"], "ok")
+        self.assertEqual(etats["48 séances"], "warn")       # séances des semaines 2 à 12 sans thème
+        self.assertEqual(etats["Grille"], "ok")
+        vide = Formation.objects.create(titre="Vide")
+        etats = {v.libelle: v.etat for v in voyants_formation(formations_avec_bilan().get(pk=vide.pk))}
+        self.assertEqual((etats["Modules"], etats["Séances"], etats["Objectifs"]), ("ko", "ko", "off"))
+        self.assertEqual(etats["Grille"], "warn")           # projet noté (40 %) sans grille
+        self.assertEqual(progression(voyants_formation(formations_avec_bilan().get(pk=vide.pk))), 0)
+
+    def test_pages_avec_voyants_et_onglets(self):
+        c = self.client_de(self.admin)
+        r = c.get(reverse("core:formations"))
+        self.assertContains(r, 'class="formation-card')
+        self.assertContains(r, "voyant voyant-warn")
+        self.assertContains(r, 'id="dlg-import"')
+        self.assertContains(c.get(reverse("core:formations") + "?importer=1"), 'id="dlg-import" aria-labelledby="dlg-import-titre" data-ouvrir')
+        r = c.get(reverse("core:formation", args=[self.formation.pk]))
+        for onglet in ("modules", "informations", "prerequis", "grille"):
+            self.assertContains(r, f'aria-controls="{onglet}"')
+        self.assertContains(r, "data-total-poids")
+        r = c.get(reverse("core:module", args=[self.m2.pk]))
+        self.assertContains(r, "Séance sans thème")
+        self.assertContains(r, f'href="{reverse("core:module", args=[self.m1.pk])}"')   # module précédent
+
+    def test_enregistrement_revient_sur_l_onglet(self):
+        r = self.client_de(self.admin).post(reverse("core:module", args=[self.m1.pk]), {
+            "quoi": "competence", "code": "c1.9", "libelle": "Nouvelle compétence", "niveau_vise": 2})
+        self.assertRedirects(r, reverse("core:module", args=[self.m1.pk]) + "#competences", fetch_redirect_response=False)
+        r = self.client_de(self.admin).post(reverse("core:formation", args=[self.formation.pk]), {
+            "quoi": "formation", "titre": "Formation GéoAI - Sassandra", "domaine": "Socle", "mode": "En ligne",
+            "active": "on", "seuil_assiduite": 80, "note_minimale": 10, "poids_continu": 50, "poids_projet": 40,
+            "poids_soutenance": 20})
+        self.assertContains(r, "totaliser 100 %")
+        self.assertContains(r, 'aria-controls="informations" data-actif')
