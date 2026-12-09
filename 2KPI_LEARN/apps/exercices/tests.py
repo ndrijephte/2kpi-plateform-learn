@@ -189,3 +189,149 @@ class ExercicesTests(BaseTest):
         self.planif.save()
         self.assertEqual(notifier_resultats_du_jour(), 1)
         self.assertEqual(notifier_resultats_du_jour(), 0)  # une seule fois
+
+
+class ClasseurExercicesTests(BaseTest):
+    """Exercices d'une formation par classeur Excel : modèle, aperçu, import par séance, réimport, verrou."""
+
+    def _classeur(self, exercices, questions):
+        import io
+        from openpyxl import Workbook
+        from apps.exercices.classeur import EXERCICES, QUESTIONS
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Exercices"
+        ws.append([c.entete for c in EXERCICES])
+        for ligne in exercices:
+            ws.append(ligne)
+        wq = wb.create_sheet("Questions")
+        wq.append([c.entete for c in QUESTIONS])
+        for ligne in questions:
+            wq.append(ligne)
+        tampon = io.BytesIO()
+        wb.save(tampon)
+        return tampon.getvalue()
+
+    def _exemple(self):
+        return self._classeur(
+            [["EX1", "M1", 2, "Indices spectraux", "Calcule les indices.", None],
+             ["EX2", "M2", None, "Synthèse du module", "", None]],
+            [["EX1", 1, "Choix multiple", "Quelle bande pour le NDVI ?", 2, "* Proche infrarouge\nBleu\n* Rouge", "", None, "PIR et rouge."],
+             ["EX1", 2, "Vrai / Faux", "Le NDVI varie entre -1 et 1.", 1, "", "Vrai", None, ""],
+             ["EX1", 3, "Réponse courte", "Capteur de Sentinel-2 ?", 1, "", "MSI | Multispectral Instrument", None, ""],
+             ["EX1", 4, "Valeur numérique", "Résolution de la bande 4 (m) ?", 1, "", "10", 0.5, ""],
+             ["EX2", None, "Réponse rédigée", "Résume le module.", 4, "", "", None, "Points attendus…"]])
+
+    def test_import_par_seance_puis_reimport_sans_changement(self):
+        from apps.exercices.classeur import exporter, importer
+        from .models import Exercice
+        apercu = importer(self._exemple(), self.formation, self.admin)
+        self.assertTrue(apercu.ok, apercu.erreurs)
+        self.assertEqual(apercu.bilan["Exercices"]["crees"], 2)
+        self.assertEqual(apercu.bilan["Questions"]["crees"], 5)
+        self.assertFalse(Exercice.objects.exists())  # aperçu : rien d'enregistré
+        rapport = importer(self._exemple(), self.formation, self.admin, appliquer=True)
+        self.assertTrue(rapport.applique)
+        ex1 = Exercice.objects.get(titre="Indices spectraux")
+        self.assertEqual((ex1.module, ex1.seance.ordre, ex1.auteur), (self.m1, 2, self.admin))
+        self.assertIsNone(Exercice.objects.get(titre="Synthèse du module").seance)
+        self.assertEqual(ex1.bareme, Decimal(5))
+        qcm, vf, courte, num = ex1.questions.all()
+        self.assertEqual([(c.texte, c.correct) for c in qcm.choix.all()],
+                         [("Proche infrarouge", True), ("Bleu", False), ("Rouge", True)])
+        self.assertTrue(vf.choix.get(texte="Vrai").correct)
+        self.assertEqual(courte.reponses_acceptees, "MSI | Multispectral Instrument")
+        self.assertEqual((num.valeur_attendue, num.tolerance), (Decimal(10), Decimal("0.5")))
+        # Le classeur exporté se réimporte sans rien changer
+        rapport = importer(exporter(self.formation), self.formation, self.admin)
+        self.assertTrue(rapport.ok, rapport.erreurs)
+        self.assertEqual(rapport.nb_changements, 0, rapport.bilan)
+
+    def test_texte_mis_en_forme_conserve_et_retrait(self):
+        import io
+        from openpyxl import load_workbook
+        from apps.exercices.classeur import exporter, importer
+        from .models import Exercice
+        importer(self._exemple(), self.formation, self.admin, appliquer=True)
+        ex1 = Exercice.objects.get(titre="Indices spectraux")
+        ex1.consignes = "<p>Calcule <b>les</b> indices.</p>"
+        ex1.save()
+        wb = load_workbook(io.BytesIO(exporter(self.formation)))
+        wb["Questions"].delete_rows(6)          # question de EX2 retirée…
+        wb["Questions"].delete_rows(3)          # … et 2e question de EX1
+        wb["Exercices"].delete_rows(3)          # EX2 retiré
+        wb["Exercices"]["D2"] = "Indices spectraux (NDVI)"
+        tampon = io.BytesIO()
+        wb.save(tampon)
+        rapport = importer(tampon.getvalue(), self.formation, self.admin, retirer_absents=True, appliquer=True)
+        self.assertTrue(rapport.applique, rapport.erreurs)
+        ex1.refresh_from_db()
+        self.assertEqual(ex1.titre, "Indices spectraux (NDVI)")
+        self.assertEqual(ex1.consignes, "<p>Calcule <b>les</b> indices.</p>")  # texte inchangé : forme gardée
+        self.assertEqual(ex1.questions.count(), 3)
+        self.assertFalse(Exercice.objects.filter(titre="Synthèse du module").exists())
+
+    def test_erreurs_ligne_par_ligne(self):
+        from apps.exercices.classeur import importer
+        contenu = self._classeur(
+            [["EX1", "M99", None, "Module inconnu", "", None],
+             ["EX2", "M1", 99, "Séance inconnue", "", None],
+             ["EX3", "M1", 1, "Correct", "", None]],
+            [["EX3", 1, "Choix multiple", "Sans bonne réponse", 1, "A\nB", "", None, ""],
+             ["EX3", 2, "Vrai / Faux", "Peut-être ?", 1, "", "Peut-être", None, ""],
+             ["EX3", 3, "Valeur numérique", "Sans valeur", 1, "", "", None, ""],
+             ["EX9", 1, "Réponse rédigée", "Exercice absent", 1, "", "", None, ""],
+             ["EX1", 1, "Réponse rédigée", "Exercice en erreur : pas de 2e message", 1, "", "", None, ""]])
+        rapport = importer(contenu, self.formation, self.admin, appliquer=True)
+        self.assertFalse(rapport.applique)
+        lignes = [(feuille, ligne) for feuille, ligne, _ in rapport.erreurs]
+        self.assertEqual(lignes, [("Exercices", 2), ("Exercices", 3), ("Questions", 2), ("Questions", 3),
+                                  ("Questions", 4), ("Questions", 5)])
+
+    def test_exercice_commence_fige_sauf_correction(self):
+        from apps.exercices.classeur import exporter, importer
+        from .models import Copie, Exercice, Planification, Reponse
+        importer(self._exemple(), self.formation, self.admin, appliquer=True)
+        ex1 = Exercice.objects.get(titre="Indices spectraux")
+        maintenant = timezone.now()
+        planif = Planification.objects.create(exercice=ex1, promotion=self.promo_a, ouverture=maintenant,
+                                              date_limite=maintenant + dt.timedelta(days=2))
+        copie = Copie.objects.create(planification=planif, inscription=self.insc_a)
+        Reponse.objects.create(copie=copie, question=ex1.questions.first(), valeur="1")
+        contenu = self._classeur(
+            [["EX1", "M1", 2, "Indices spectraux", "Calcule les indices.", ex1.pk]],
+            [["EX1", 1, "Choix multiple", "Énoncé changé", 5, "* Bleu\nRouge", "", None, "Nouvelle correction"],
+             ["EX1", 9, "Réponse rédigée", "Question ajoutée", 1, "", "", None, ""]])
+        rapport = importer(contenu, self.formation, self.admin, retirer_absents=True, appliquer=True)
+        self.assertTrue(rapport.applique, rapport.erreurs)
+        q = ex1.questions.first()
+        self.assertEqual((q.enonce, q.points, q.correction), ("Quelle bande pour le NDVI ?", Decimal(2), "Nouvelle correction"))
+        self.assertEqual(ex1.questions.count(), 4)  # rien d'ajouté ni de retiré
+        self.assertFalse(Exercice.objects.filter(titre="Synthèse du module").exists())  # absent, non planifié
+        self.assertGreaterEqual(len(rapport.avertissements), 2)
+        # Absent du classeur mais planifié : conservé
+        contenu = self._classeur([["EX1", "M2", None, "Autre exercice", "", None]], [])
+        rapport = importer(contenu, self.formation, self.admin, retirer_absents=True, appliquer=True)
+        self.assertTrue(rapport.applique, rapport.erreurs)
+        self.assertTrue(Exercice.objects.filter(pk=ex1.pk).exists())
+
+    def test_parcours_web_apercu_confirmation(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.core.classeur import TYPE_MIME
+        from .models import Exercice
+        url = reverse("core:exercices_import", args=[self.formation.pk])
+        c = self.client_de(self.admin)
+        r = c.get(reverse("core:formation", args=[self.formation.pk]))
+        self.assertContains(r, "Paramétrer les exercices dans Excel")
+        r = c.get(reverse("core:exercices_excel", args=[self.formation.pk]))
+        self.assertEqual(r["Content-Type"], TYPE_MIME)
+        r = c.post(url, {"fichier": SimpleUploadedFile("ex.xlsx", self._exemple(), content_type=TYPE_MIME)})
+        self.assertContains(r, "Confirmer l'import")
+        self.assertFalse(Exercice.objects.exists())
+        r = c.post(url, {"action": "confirmer"})
+        self.assertRedirects(r, reverse("core:formation", args=[self.formation.pk]) + "#exercices",
+                             fetch_redirect_response=False)
+        self.assertEqual(Exercice.objects.count(), 2)
+        r = c.get(reverse("core:formation", args=[self.formation.pk]))
+        self.assertContains(r, "Séance n° 2")
+        self.assertEqual(self.client_de(self.form_a).post(url).status_code, 403)

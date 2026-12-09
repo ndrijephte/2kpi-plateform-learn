@@ -25,7 +25,7 @@
   <tbody>
   {% for ex in exercices %}
     <tr>
-      <td><a href="{% url 'exercices:exercice' ex.pk %}"><strong>{{ ex.titre }}</strong></a><br><small class="muted">{{ ex.module.formation.titre }} · {{ ex.module.code }}</small></td>
+      <td><a href="{% url 'exercices:exercice' ex.pk %}"><strong>{{ ex.titre }}</strong></a><br><small class="muted">{{ ex.module.formation.titre }} · {{ ex.module.code }}{% if ex.seance %} · séance n° {{ ex.seance.ordre }}{% endif %}</small></td>
       <td class="num">{{ ex.questions.all|length }}</td>
       <td class="num">{{ ex.bareme|floatformat:"-2" }} pts</td>
       <td>{% for p in ex.planifications.all %}<span class="pill {% if p.termine %}pill-promo-cloturee{% elif p.ouvert %}pill-promo-en_cours{% else %}pill-promo-planifiee{% endif %}">{{ p.promotion.nom }} · {{ p.date_limite|date:"d/m H:i" }}</span> {% empty %}<span class="muted">Non planifié</span>{% endfor %}</td>

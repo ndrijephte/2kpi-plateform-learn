@@ -15,6 +15,7 @@
 
 <nav class="onglets" role="tablist" aria-label="Rubriques de la formation" data-onglets>
   <a href="#modules" role="tab" id="o-modules" aria-controls="modules"{% if onglet == "modules" %} data-actif{% endif %}>{% icon "layers" size=16 %} Modules <span class="compte">{{ modules|length }}</span></a>
+  <a href="#exercices" role="tab" id="o-exercices" aria-controls="exercices"{% if onglet == "exercices" %} data-actif{% endif %}>{% icon "pencil" size=16 %} Exercices <span class="compte">{{ exercices|length }}</span></a>
   <a href="#informations" role="tab" id="o-informations" aria-controls="informations"{% if onglet == "informations" %} data-actif{% endif %}>{% icon "sliders" size=16 %} Informations{% if form.errors %} <span class="voyant voyant-ko voyant-mini"><span class="sr-only">erreurs</span></span>{% endif %}</a>
   <a href="#prerequis" role="tab" id="o-prerequis" aria-controls="prerequis"{% if onglet == "prerequis" %} data-actif{% endif %}>{% icon "list-checks" size=16 %} Prérequis <span class="compte">{{ bilan.nb_prerequis }}</span></a>
   <a href="#grille" role="tab" id="o-grille" aria-controls="grille"{% if onglet == "grille" %} data-actif{% endif %}>{% icon "gauge" size=16 %} Grille d'évaluation <span class="compte">{{ bilan.poids_grille|default:0 }} %</span></a>
@@ -58,6 +59,44 @@
       <button class="btn" type="submit">{% icon "plus" size=16 %} Ajouter le module</button>
     </form>
   </details>
+</section>
+
+<section class="panneau" id="exercices" role="tabpanel" aria-labelledby="o-exercices">
+  <h2 class="panneau-titre section-title">{% icon "pencil" size=18 %} Exercices par séance</h2>
+  <ul class="lignes">
+    {% for ex in exercices %}
+    <li class="ligne-item">
+      <span class="code">{{ ex.module.code }}</span>
+      <div>
+        <a class="titre" href="{% url 'exercices:exercice' ex.pk %}">{{ ex.titre }}</a>
+        <div class="sous">
+          <span>{% icon "calendar-days" size=13 %} {% if ex.seance %}Séance n° {{ ex.seance.ordre }}{% if ex.seance.theme %} · {{ ex.seance.theme|truncatechars:48 }}{% endif %}{% else %}Tout le module{% endif %}</span>
+          <span>{% icon "list-checks" size=13 %} {{ ex.nb_questions }} question{{ ex.nb_questions|pluralize }}</span>
+        </div>
+      </div>
+      <div class="voyants-mini" aria-label="État de l'exercice">
+        {% if not ex.nb_questions %}<span class="voyant voyant-ko voyant-mini" tabindex="0" data-info="Sans question : à compléter avant de le planifier."><span class="sr-only">Sans question</span></span>
+        {% elif ex.nb_planifs %}<span class="voyant voyant-ok voyant-mini" tabindex="0" data-info="Planifié pour {{ ex.nb_planifs }} promotion{{ ex.nb_planifs|pluralize }}."><span class="sr-only">Planifié</span></span>
+        {% else %}<span class="voyant voyant-warn voyant-mini" tabindex="0" data-info="Prêt, pas encore planifié pour une promotion."><span class="sr-only">Pas encore planifié</span></span>{% endif %}
+      </div>
+      <div class="actions"><a class="btn btn-sm btn-secondary" href="{% url 'exercices:exercice' ex.pk %}">{% icon "chevron-right" size=14 %}<span class="sr-only">Ouvrir {{ ex.titre }}</span></a></div>
+    </li>
+    {% empty %}
+    <li class="lignes-vide"><strong>Aucun exercice</strong>Télécharge le classeur ci-dessous, décris les exercices de chaque séance, puis importe-le.</li>
+    {% endfor %}
+  </ul>
+  <div class="card excel-exercices">
+    <h3 class="section-title">{% icon "sheet" size=18 %} Paramétrer les exercices dans Excel</h3>
+    <ol class="etapes-excel">
+      <li><a class="btn btn-secondary" href="{% url 'core:exercices_excel' formation.pk %}">{% icon "download" size=16 %} {% if exercices %}Exporter les exercices{% else %}Télécharger le modèle{% endif %}</a>
+        <small class="muted">Feuilles Exercices et Questions, séances de la formation en rappel{% if exercices %}, exercices actuels déjà remplis{% endif %}.</small></li>
+      <li><small class="muted">Complète ou adapte le classeur : un exercice par ligne, rattaché à un module et à une séance ; ses questions (choix multiple, vrai/faux, réponse courte, valeur numérique, rédaction) avec barème et correction.</small></li>
+      <li><form method="post" action="{% url 'core:exercices_import' formation.pk %}" enctype="multipart/form-data" class="stack-sm">{% csrf_token %}
+        {% include "partials/form_fields.html" with form=exercices_form %}
+        <button class="btn" type="submit">{% icon "upload" size=16 %} Voir l'aperçu de l'import</button>
+      </form></li>
+    </ol>
+  </div>
 </section>
 
 <section class="panneau" id="informations" role="tabpanel" aria-labelledby="o-informations">

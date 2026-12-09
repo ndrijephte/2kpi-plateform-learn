@@ -30,7 +30,7 @@ def _liste_formateur(request):
         ex.save()
         messages.success(request, "Exercice créé : ajoute ses questions.")
         return redirect("exercices:exercice", pk=ex.pk)
-    exercices = (services.exercices_gerables(request.user).select_related("module__formation")
+    exercices = (services.exercices_gerables(request.user).select_related("module__formation", "seance")
                  .prefetch_related("questions", "planifications__promotion"))
     return render(request, "exercices/liste_formateur.html", {"form": form, "exercices": exercices,
                                                              "ouvrir_formulaire": request.method == "POST"})
@@ -49,7 +49,7 @@ def _liste_apprenant(request):
 # ---------- Formateur : composer ----------
 
 def _exercice_gere(request, pk):
-    ex = get_object_or_404(Exercice.objects.select_related("module__formation"), pk=pk)
+    ex = get_object_or_404(Exercice.objects.select_related("module__formation", "seance"), pk=pk)
     if not modules_gerables(request.user).filter(pk=ex.module_id).exists():
         raise Http404
     return ex

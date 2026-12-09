@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <span class="eyebrow">{% icon "pencil" size=14 %} {{ exercice.module.formation.titre }} · {{ exercice.module.code }}</span>
+    <span class="eyebrow">{% icon "pencil" size=14 %} {{ exercice.module.formation.titre }} · {{ exercice.module.code }}{% if exercice.seance %} · séance n° {{ exercice.seance.ordre }}{% endif %}</span>
     <h1>{{ exercice.titre }}</h1>
     <p class="muted">{{ questions|length }} question{{ questions|length|pluralize }} · barème {{ exercice.bareme|floatformat:"-2" }} points (ramené sur 20 pour l'apprenant).</p>
   </div>
@@ -57,7 +57,7 @@
       </form>
     </div>
     <details class="card panel" {% if form.errors %}open{% endif %}>
-      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "sliders" size=18 %} Titre, module, consignes</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
+      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "sliders" size=18 %} Titre, module, séance, consignes</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
       <form method="post" class="stack-sm">{% csrf_token %}<input type="hidden" name="quoi" value="exercice">
         {% include "partials/form_fields.html" %}
         <button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer</button>

@@ -7,11 +7,13 @@ from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
-from apps.formation.models import Module
+from apps.formation.models import Module, Seance
 
 
 class Exercice(models.Model):
     module = models.ForeignKey(Module, on_delete=models.CASCADE, related_name="exercices")
+    seance = models.ForeignKey(Seance, on_delete=models.SET_NULL, null=True, blank=True, related_name="exercices",
+                               verbose_name="Séance", help_text="Séance du module où l'exercice est donné (facultatif).")
     titre = models.CharField(max_length=200)
     consignes = models.TextField("Consignes", blank=True, help_text="Affichées à l'apprenant avant les questions.")
     auteur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,

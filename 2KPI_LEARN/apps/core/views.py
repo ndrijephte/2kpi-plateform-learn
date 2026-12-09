@@ -16,7 +16,7 @@ from . import classeur
 from .parametrage import formations_avec_bilan, modules_avec_bilan, progression, voyants_formation, \
     voyants_module, voyants_seance
 from .forms import (AIDE_TYPES, SECTIONS, CompetenceForm, CriteresFormSet, FormationForm, GiftForm,
-                    ImportClasseurForm, IndisponibiliteForm, ModuleForm, PrerequisFormSet, QuestionForm, QuizForm, SeanceForm,
+                    ImportClasseurForm, ImportExercicesForm, IndisponibiliteForm, ModuleForm, PrerequisFormSet, QuestionForm, QuizForm, SeanceForm,
                     choix_formset, parametres_form, verifier_question)
 from .models import Parametres
 from .permissions import admin_requis
@@ -136,8 +136,71 @@ def formations_import(request):
     return render(request, "parametres/import.html", {
         "rapport": rapport, "nom_fichier": nom, "retirer": retirer,
         "import_form": ImportClasseurForm(initial={"retirer": retirer}),
-        "section": "formations",
+        "url_import": reverse("core:formations_import"), "url_retour": reverse("core:formations"),
+        "libelle_retour": "Retour aux formations", "section": "formations",
         "fil": _fil(("Formations & séances", reverse("core:formations")), ("Import d'un classeur", None))})
+
+
+# ---------- Exercices d'une formation par classeur Excel (même parcours) ----------
+
+IMPORT_EXERCICES = "import_exercices"
+
+
+@admin_requis
+def exercices_excel(request, pk):
+    from apps.exercices import classeur as classeur_exercices
+    f = get_object_or_404(Formation, pk=pk)
+    reponse = HttpResponse(classeur_exercices.exporter(f), content_type=classeur.TYPE_MIME)
+    reponse["Content-Disposition"] = f'attachment; filename="{classeur_exercices.nom_fichier(f)}"'
+    return reponse
+
+
+@admin_requis
+def exercices_import(request, pk):
+    """1er envoi : simulation et aperçu (le fichier attend en session). « confirmer » : application."""
+    from apps.exercices import classeur as classeur_exercices
+    f = get_object_or_404(Formation, pk=pk)
+    retour = reverse("core:formation", args=[f.pk]) + "#exercices"
+    if request.method != "POST":
+        return redirect(retour)
+    action = request.POST.get("action")
+    attente = request.session.get(IMPORT_EXERCICES)
+    if attente and attente.get("formation") != f.pk:
+        attente = None
+    if action == "annuler":
+        request.session.pop(IMPORT_EXERCICES, None)
+        messages.info(request, "Import annulé : rien n'a été modifié.")
+        return redirect(retour)
+    if action == "confirmer":
+        if not attente:
+            messages.error(request, "Aperçu expiré : renvoie le classeur.")
+            return redirect(retour)
+        rapport = classeur_exercices.importer(base64.b64decode(attente["contenu"]), f, request.user,
+                                              attente["retirer"], appliquer=True)
+        if rapport.applique:
+            request.session.pop(IMPORT_EXERCICES, None)
+            messages.success(request, "Classeur importé : exercices mis à jour. Planifie-les ensuite pour "
+                                      "une promotion depuis Exercices.")
+            return redirect(retour)
+        nom, retirer = attente["nom"], attente["retirer"]  # données modifiées entre-temps : nouvel aperçu
+    else:
+        import_form = ImportExercicesForm(request.POST, request.FILES)
+        if not import_form.is_valid():
+            for erreurs in import_form.errors.values():
+                messages.error(request, " ".join(erreurs))
+            return redirect(retour)
+        contenu = import_form.cleaned_data["fichier"].read()
+        nom, retirer = import_form.cleaned_data["fichier"].name, import_form.cleaned_data["retirer"]
+        rapport = classeur_exercices.importer(contenu, f, request.user, retirer)
+        if rapport.ok:
+            request.session[IMPORT_EXERCICES] = {"contenu": base64.b64encode(contenu).decode(), "nom": nom,
+                                                 "retirer": retirer, "formation": f.pk}
+    return render(request, "parametres/import.html", {
+        "rapport": rapport, "nom_fichier": nom, "retirer": retirer, "cible": "exercices", "formation": f,
+        "import_form": ImportExercicesForm(initial={"retirer": retirer}),
+        "url_import": reverse("core:exercices_import", args=[f.pk]), "url_retour": retour,
+        "libelle_retour": "Retour à la formation", "section": "formations",
+        "fil": _fil(*_fil_formation(f), ("Import des exercices", None))})
 
 
 @admin_requis
@@ -180,8 +243,14 @@ def formation(request, pk):
         m.voyants = voyants_module(m)
     bilan = formations_avec_bilan().get(pk=f.pk)
     voyants = voyants_formation(bilan)
+    from apps.exercices.models import Exercice
+    exercices = (Exercice.objects.filter(module__formation=f).select_related("module", "seance")
+                 .annotate(nb_questions=Count("questions", distinct=True),
+                           nb_planifs=Count("planifications", distinct=True))
+                 .order_by("module__ordre", "module__code", "seance__ordre", "titre"))
     return render(request, "parametres/formation.html", {
         "formation": f, "form": form, "module_form": module_form, "modules": modules,
+        "exercices": exercices, "exercices_form": ImportExercicesForm(),
         "prerequis_formset": prerequis, "criteres_formset": criteres, "bilan": bilan,
         "voyants": voyants, "progression": progression(voyants),
         "onglet": {"formation": "informations", "module": "modules", "prerequis": "prerequis",

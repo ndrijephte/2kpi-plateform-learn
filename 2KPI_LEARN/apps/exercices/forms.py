@@ -7,7 +7,7 @@ from .models import Choix, Exercice, Planification, Question
 class ExerciceForm(forms.ModelForm):
     class Meta:
         model = Exercice
-        fields = ["module", "titre", "consignes"]
+        fields = ["module", "seance", "titre", "consignes"]
         field_classes = {"consignes": ChampRiche}
         widgets = {"consignes": EditeurRiche}
 
@@ -15,6 +15,18 @@ class ExerciceForm(forms.ModelForm):
         super().__init__(*a, **kw)
         self.fields["module"].queryset = modules.select_related("formation").order_by("formation__titre", "ordre")
         self.fields["module"].label_from_instance = lambda m: f"{m.formation.titre} · {m.code} - {m.titre}"
+        from apps.formation.models import Seance
+        self.fields["seance"].queryset = (Seance.objects.filter(module__in=modules)
+                                          .select_related("module__formation").order_by("module__formation__titre",
+                                                                                         "module__ordre", "ordre"))
+        self.fields["seance"].label_from_instance = \
+            lambda s: f"{s.module.formation.titre} · {s.module.code} n° {s.ordre}" + (f" - {s.theme}" if s.theme else "")
+
+    def clean(self):
+        d = super().clean()
+        if d.get("seance") and d.get("module") and d["seance"].module_id != d["module"].pk:
+            self.add_error("seance", "Choisis une séance du module de l'exercice.")
+        return d
 
 
 class QuestionForm(forms.ModelForm):

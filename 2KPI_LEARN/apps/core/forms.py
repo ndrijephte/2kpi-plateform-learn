@@ -304,3 +304,10 @@ class ImportClasseurForm(forms.Form):
         if f.size > TAILLE_MAX:
             raise forms.ValidationError("Fichier trop volumineux (2 Mo max).")
         return f
+
+
+class ImportExercicesForm(ImportClasseurForm):
+    retirer = forms.BooleanField(
+        label="Retirer ce qui n'est plus dans le classeur", required=False,
+        help_text="Exercices et questions absents du fichier sont supprimés, sauf un exercice déjà planifié ou "
+                  "auquel des apprenants ont répondu. Décoché : le classeur ne fait qu'ajouter et modifier.")

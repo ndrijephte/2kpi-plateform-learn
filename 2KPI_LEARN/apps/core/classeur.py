@@ -210,15 +210,17 @@ def _liste_deroulante(ws, lettre, valeurs=None, formule=None, derniere=500):
     ws.add_data_validation(dv)
 
 
-def _feuille_tableau(ws, colonnes, lignes):
+def _feuille_tableau(ws, colonnes, lignes, formules=None):
+    """`formules` : listes déroulantes tirées d'une plage ou d'une liste Excel, par clé de colonne."""
+    formules = {"module": "Modules!$A$2:$A$200"} if formules is None else formules
     for i, col in enumerate(colonnes, 1):
         _style_entete(ws.cell(1, i, col.entete), col.aide)
         lettre = get_column_letter(i)
         ws.column_dimensions[lettre].width = col.largeur
         if col.liste:
             _liste_deroulante(ws, lettre, col.liste)
-        elif col.cle == "module":
-            _liste_deroulante(ws, lettre, formule="Modules!$A$2:$A$200")
+        elif formules.get(col.cle):
+            _liste_deroulante(ws, lettre, formule=formules[col.cle])
     for ligne in lignes:
         ws.append(ligne)
     for i, col in enumerate(colonnes, 1):

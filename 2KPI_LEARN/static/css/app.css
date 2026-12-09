@@ -878,3 +878,9 @@ dialog.dialogue[open]{animation:dialogue-entree .18s ease-out}
   .ligne-item .actions{grid-column:2;opacity:1}
   .form-ligne .field-large{grid-column:auto}
 }
+
+/* Paramètres › formation › Exercices : classeur Excel en trois étapes */
+.excel-exercices{margin-top:14px}
+.etapes-excel{margin:10px 0 0;padding-left:22px;display:grid;gap:12px}
+.etapes-excel > li{padding-left:4px}
+.etapes-excel > li > .btn + small{display:block;margin-top:6px}
