@@ -500,3 +500,142 @@ class PresencesObligatoiresTests(BaseTest):
         tableau = self.c.get(reverse("tableau_bord:accueil"))
         self.assertEqual(tableau.context["a_pointer"], [self.ev])
         self.assertContains(self.c.get(reverse("agenda:planning", args=[self.promo_a.pk])), "Présences à saisir")
+
+
+class PauseArretInscriptionsClosesTests(BaseTest):
+    """Session en pause (gel, reprise avec décalage), arrêt anticipé, fermeture des inscriptions."""
+
+    def setUp(self):
+        super().setUp()
+        Promotion.objects.filter(pk=self.promo_a.pk).update(statut=Promotion.Statut.EN_COURS)
+        self.promo_a.refresh_from_db()
+
+    def test_pause_gele_puis_reprise_decale_les_seances(self):
+        from apps.agenda import workflow
+        from apps.formation.acces import etats_promotion
+        P = Promotion.Statut
+        AccesModule.objects.filter(promotion=self.promo_a).delete()  # M1 en ouverture automatique
+        msg = workflow.changer_statut_promotion(self.promo_a, P.EN_PAUSE, self.admin, "Congés")
+        self.assertIn("gelés", msg)
+        self.assertEqual(self.promo_a.statut, P.EN_PAUSE)
+        pause = self.promo_a.pause_en_cours
+        self.assertEqual(pause.motif, "Congés")
+        self.assertTrue(self.app_a.notifications.filter(titre__contains="en pause").exists())
+        # Gel : un module dont l'ouverture tombe après le début de la pause reste fermé
+        modules = list(self.formation.modules.all())
+        self.assertTrue(all(not e.ouvert for m, e in zip(modules, etats_promotion(self.promo_a, modules).values())
+                            if e.date and e.date > pause.debut))
+        # Bandeau chez l'apprenant
+        self.assertContains(self.client_de(self.app_a).get(reverse("tableau_bord:accueil")), "est en pause")
+        # Reprise : séances non réalisées depuis le début de la pause décalées de 2 semaines, durablement
+        pause.debut = timezone.localdate() - dt.timedelta(days=10)
+        pause.save()
+        apres = list(self.promo_a.evenements.filter(
+            date_debut__gte=timezone.make_aware(dt.datetime.combine(pause.debut, dt.time.min))).order_by("pk"))
+        avant = {ev.pk: ev.date_debut for ev in apres}
+        self.assertEqual(workflow.semaines_de_pause(pause), 2)
+        r = self.client_de(self.admin).post(reverse("agenda:pilotage", args=[self.promo_a.pk]),
+                                            {"action": "promotion", "cible": P.EN_COURS, "decalage_semaines": "2"})
+        self.assertEqual(r.status_code, 302)
+        self.promo_a.refresh_from_db()
+        self.assertEqual(self.promo_a.statut, P.EN_COURS)
+        pause.refresh_from_db()
+        self.assertEqual((pause.fin, pause.decalage_semaines), (timezone.localdate(), 2))
+        for ev in Evenement.objects.filter(pk__in=avant):
+            self.assertEqual(timezone.localtime(ev.date_debut).date(),
+                             timezone.localtime(avant[ev.pk]).date() + dt.timedelta(weeks=2))
+        self.assertEqual(synchroniser_agenda(self.promo_a), (0, 0))  # recalcul : le décalage tient
+
+    def test_arret_anticipe_motif_obligatoire(self):
+        from apps.agenda import workflow
+        P = Promotion.Statut
+        with self.assertRaises(workflow.TransitionRefusee):
+            workflow.changer_statut_promotion(self.promo_a, P.ARCHIVEE, self.admin, "")
+        workflow.changer_statut_promotion(self.promo_a, P.ARCHIVEE, self.admin, "Formateur indisponible")
+        self.insc_a.refresh_from_db()
+        self.assertEqual((self.promo_a.statut, self.insc_a.statut), (P.ARCHIVEE, Inscription.Statut.ABANDON))
+        self.assertTrue(self.app_a.notifications.filter(titre__contains="arrêtée").exists())
+        r = self.client_de(self.admin).get(reverse("agenda:pilotage", args=[self.promo_b.pk]))
+        self.assertNotContains(r, "Arrêter la session")  # promo_b pas démarrée : annulation seulement
+
+    def test_inscriptions_closes(self):
+        from apps.agenda import workflow
+        from apps.comptes.models import Candidature
+        promo = self.promo_b
+        Promotion.objects.filter(pk=promo.pk).update(statut=Promotion.Statut.INSCRIPTIONS, publiee_vitrine=True,
+                                                    code_vitrine="geoai-b")
+        promo.refresh_from_db()
+        self.formation.catalogue = True
+        self.formation.save()
+        workflow.changer_inscriptions_closes(promo, True, self.admin)
+        self.assertEqual(promo.etat_session, ("Inscriptions closes", "closes"))
+        self.assertEqual(self.client.get("/api/sessions/").json()["sessions"], [])
+        fiches = self.client.get("/api/catalogue/").json()["formations"][0]["sessions"]
+        self.assertTrue(fiches[0]["inscriptionsCloses"])
+        r = self.client.post("/api/candidatures/", {"nom": "Ali", "email": "ali@exemple.org", "telephone": "0102",
+                                                    "session": "geoai-b"})
+        self.assertEqual(r.status_code, 409)
+        self.assertFalse(Candidature.objects.exists())
+        self.assertNotContains(self.client.get("/creer-mon-compte/"), promo.nom)
+        # Pilotage : rouvrir
+        self.client_de(self.admin).post(reverse("agenda:pilotage", args=[promo.pk]), {"action": "inscriptions", "closes": "0"})
+        promo.refresh_from_db()
+        self.assertFalse(promo.inscriptions_closes)
+        self.assertEqual(len(self.client.get("/api/sessions/").json()["sessions"]), 1)
+
+
+class PlusieursSessionsTests(BaseTest):
+    """Un apprenant demande d'autres sessions depuis son espace, puis bascule entre celles qu'il suit."""
+
+    def setUp(self):
+        super().setUp()
+        from apps.formation.models import Formation, Module, Seance
+        self.f2 = Formation.objects.create(titre="WebSIG", active=True)
+        m = Module.objects.create(formation=self.f2, code="M1", titre="Bases", ordre=1)
+        Seance.objects.create(module=m, theme="Introduction")
+        self.promo_w = Promotion.objects.create(formation=self.f2, nom="WebSIG Mars", date_debut=self.promo_a.date_debut)
+        Promotion.objects.filter(pk=self.promo_w.pk).update(statut=Promotion.Statut.INSCRIPTIONS, publiee_vitrine=True,
+                                                           code_vitrine="websig-mars")
+
+    def test_demande_puis_bascule(self):
+        from apps.comptes.models import Candidature
+        from apps.evaluation.utils import inscription_courante
+        c = self.client_de(self.app_a)
+        r = c.get(reverse("comptes:mes_sessions"))
+        self.assertContains(r, "WebSIG Mars")
+        self.assertNotContains(r, 'name="inscription"')  # une seule session suivie : pas de sélecteur
+        c.post(reverse("comptes:mes_sessions"), {"promotions": [self.promo_w.pk]})
+        cand = Candidature.objects.get(utilisateur=self.app_a)
+        self.assertEqual(cand.promotion, self.promo_w)
+        self.assertTrue(self.admin.notifications.filter(titre__contains="Demande d'inscription").exists())
+        self.assertNotContains(c.get(reverse("comptes:mes_sessions")), 'value="%d"' % self.promo_w.pk)  # en attente
+        # Admission et confirmation : deux sessions suivies
+        insc = Inscription.objects.create(apprenant=self.app_a, formation=self.f2, promotion=self.promo_w,
+                                          statut=Inscription.Statut.CONFIRMEE)
+        self.assertEqual(inscription_courante(self.app_a), insc)  # la plus récente par défaut
+        r = c.get(reverse("tableau_bord:accueil"))
+        self.assertContains(r, 'id="choix-session"')
+        c.post(reverse("comptes:choisir_session"), {"inscription": self.insc_a.pk, "next": "/"})
+        self.app_a.profil.refresh_from_db()
+        self.assertEqual(inscription_courante(self.app_a), self.insc_a)
+        # Une session d'une autre personne ne peut pas être choisie
+        c.post(reverse("comptes:choisir_session"), {"inscription": self.insc_b.pk})
+        self.app_a.profil.refresh_from_db()
+        self.assertEqual(inscription_courante(self.app_a), self.insc_a)
+
+    def test_creation_de_compte_avec_plusieurs_sessions(self):
+        from apps.comptes.models import Candidature
+        Promotion.objects.filter(pk=self.promo_a.pk).update(statut=Promotion.Statut.INSCRIPTIONS, publiee_vitrine=True,
+                                                           code_vitrine="geoai-a")
+        donnees = {"categorie": "etudiant", "first_name": "Awa", "last_name": "KONÉ", "email": "awa@exemple.org",
+                   "telephone": "0700", "password1": "Geomatique-2026!", "password2": "Geomatique-2026!",
+                   "promotions": [self.promo_a.pk, self.promo_w.pk]}
+        self.client.post("/creer-mon-compte/", donnees)
+        self.assertEqual(set(Candidature.objects.values_list("promotion__nom", flat=True)), {"Promo A", "WebSIG Mars"})
+        # Deux sessions d'une même formation : refusé
+        self.client.logout()
+        Promotion.objects.filter(pk=self.promo_b.pk).update(statut=Promotion.Statut.INSCRIPTIONS, publiee_vitrine=True,
+                                                           code_vitrine="geoai-b")
+        r = self.client.post("/creer-mon-compte/", {**donnees, "email": "bis@exemple.org",
+                                                    "promotions": [self.promo_a.pk, self.promo_b.pk]})
+        self.assertContains(r, "même formation")

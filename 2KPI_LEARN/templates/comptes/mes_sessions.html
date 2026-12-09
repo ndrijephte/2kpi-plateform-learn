@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Mes sessions - {{ site_nom }}{% endblock %}
+{% block crumbs %}{% icon "layers" size=16 %}<span>Mes sessions</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{% icon "layers" size=14 %} Espace apprenant</span>
+    <h1>Mes sessions</h1>
+    <p class="muted">Tu peux suivre plusieurs sessions en même temps, une par formation. Quand tu en suis plusieurs, choisis celle à afficher dans le sélecteur en haut de page.</p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div>
+    <h2 class="section-title">{% icon "book-open" size=18 %} Mes inscriptions</h2>
+    <ul class="lignes">
+      {% for i in inscriptions %}
+      <li class="ligne-item">
+        <span class="code">{% icon "layers" size=16 %}</span>
+        <div>
+          <span class="titre">{{ i.promotion.nom|default:i.formation.titre }}</span>
+          <div class="sous">
+            <span>{{ i.formation.titre }}</span>
+            {% if i.promotion %}<span>{% icon "calendar-days" size=13 %} début le {{ i.promotion.date_debut|date:"d/m/Y" }}</span>
+            {% with etat=i.promotion.etat_session %}{% if i.promotion.statut == "en_pause" %}<span class="etat-session etat-{{ etat.1 }}">{{ etat.0 }}</span>{% endif %}{% endwith %}{% endif %}
+          </div>
+        </div>
+        <span class="pill pill-insc-{{ i.statut }}">{{ i.get_statut_display }}</span>
+        <div class="actions">
+          {% if courante and i.pk == courante.pk and sessions_suivies %}<span class="pill pill-ok">{% icon "check" size=12 %} Affichée</span>
+          {% elif i.est_active and i.promotion and sessions_suivies %}
+          <form method="post" action="{% url 'comptes:choisir_session' %}">{% csrf_token %}
+            <input type="hidden" name="inscription" value="{{ i.pk }}"><input type="hidden" name="next" value="{% url 'tableau_bord:accueil' %}">
+            <button class="btn btn-sm btn-secondary" type="submit">{% icon "repeat" size=14 %} Afficher</button>
+          </form>{% endif %}
+        </div>
+      </li>
+      {% empty %}
+      <li class="lignes-vide"><strong>Aucune inscription pour l'instant</strong>Choisis une ou plusieurs sessions ci-contre : l'équipe 2KPI traitera ta demande.</li>
+      {% endfor %}
+    </ul>
+
+    {% if demandes %}
+    <h2 class="section-title" style="margin-top:22px">{% icon "inbox" size=18 %} Demandes en attente</h2>
+    <ul class="list">
+      {% for c in demandes %}
+      <li class="list-item"><span class="grow"><strong>{{ c.session_libelle|default:c.promotion.nom }}</strong><br><small class="muted">Envoyée le {{ c.date_reception|date:"d/m/Y" }} · en cours d'examen par l'équipe 2KPI</small></span><span class="pill pill-warn">En attente</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="section-title">{% icon "plus" size=18 %} S'inscrire à d'autres sessions</h2>
+    {% if ouvertes %}
+    <p class="muted"><small>Coche une ou plusieurs sessions (une par formation). Chaque demande est examinée par l'équipe 2KPI ; l'inscription est confirmée après le paiement.</small></p>
+    <form method="post" class="stack-sm">{% csrf_token %}
+      <div class="sessions-ouvertes">
+        {% for p in ouvertes %}
+        <label class="session-choix">
+          <input type="checkbox" name="promotions" value="{{ p.pk }}"{% if p.pk|stringformat:"s" in cochees %} checked{% endif %}>
+          <span><strong>{{ p.nom }}</strong>
+            <small>{{ p.formation.titre }} · {% if p.date_affichage %}{{ p.date_affichage }}{% else %}{{ p.date_debut|date:"d/m/Y" }}{% endif %}{% if p.mode %} · {{ p.get_mode_display }}{% endif %}{% if p.duree %} · {{ p.duree }}{% endif %}{% if p.prix and p.afficher_prix %} · {{ p.prix }}{% endif %}</small>
+            {% if p.places_restantes == 0 %}<small>Complète : ta demande sera placée en liste d'attente.</small>{% endif %}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <button class="btn" type="submit">{% icon "send" size=16 %} Envoyer ma demande</button>
+    </form>
+    {% else %}
+    <div class="empty"><span class="ico-tile">{% icon "calendar-days" %}</span><strong>Aucune autre session ouverte pour l'instant</strong>Les prochaines sessions apparaîtront ici dès leur ouverture.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -24,7 +24,7 @@
     {% include "partials/champ.html" with field=form.telephone %}
   </div>
   {% include "partials/champ.html" with field=form.structure %}
-  {% if form.promotion.field.queryset %}{% include "partials/champ.html" with field=form.promotion %}{% endif %}
+  {% if form.promotions.field.queryset %}{% include "partials/champ.html" with field=form.promotions %}{% endif %}
   <div class="form-duo">
     {% include "partials/champ.html" with field=form.password1 %}
     {% include "partials/champ.html" with field=form.password2 %}

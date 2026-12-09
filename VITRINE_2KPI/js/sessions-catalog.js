@@ -80,6 +80,7 @@
 
   /* Une session ouverte : dates, places, « S'inscrire » */
   function ligneSession(f, s, n) {
+    if (s.inscriptionsCloses) return ligneClose(f, s, n);
     var full = s.placesRestantes <= 0;
     var total = s.placesTotal || 0;
     var pct = total ? Math.max(0, Math.min(100, Math.round(((total - s.placesRestantes) / total) * 100))) : 0;
@@ -100,6 +101,21 @@
         '<div class="seats-bar" role="presentation"><div class="seats-bar-fill' + (low || full ? " low" : "") + '" style="width:' + pct + '%"></div></div>' +
         (full ? '<a href="' + lien + '" class="btn btn-outline-navy">Liste d\'attente</a>'
               : '<a href="' + lien + '" class="btn btn-primary">S\'inscrire ' + ICON_ARROW + "</a>") +
+      "</div>";
+    return row;
+  }
+
+  /* Session annoncée dont l'administration a fermé les inscriptions : affichée, sans bouton d'inscription */
+  function ligneClose(f, s, n) {
+    var prix = s.prix || f.prix;
+    var row = document.createElement("article");
+    row.className = "session-row is-full is-closes";
+    row.innerHTML = blocDate(n, s) + corps(f, s) +
+      '<div class="session-aside">' +
+        '<p class="session-etat session-etat--closes">Inscriptions closes</p>' +
+        (prix ? '<p class="session-price">' + escapeHtml(prix) + "</p>" : "") +
+        '<p class="session-places session-places--complet">Plus de nouvelle inscription</p>' +
+        '<a href="contact.html" class="btn btn-outline-navy">Nous contacter</a>' +
       "</div>";
     return row;
   }
@@ -212,7 +228,7 @@
       }
     });
     ouvertes.sort(function (a, b) {
-      var cA = a.s.placesRestantes <= 0, cB = b.s.placesRestantes <= 0;
+      var cA = a.s.placesRestantes <= 0 || !!a.s.inscriptionsCloses, cB = b.s.placesRestantes <= 0 || !!b.s.inscriptionsCloses;
       if (cA !== cB) return cA ? 1 : -1;
       if (RANG[a.n.type] !== RANG[b.n.type]) return RANG[a.n.type] - RANG[b.n.type];
       if (a.n.type === "fixe") return a.n.debut - b.n.debut;

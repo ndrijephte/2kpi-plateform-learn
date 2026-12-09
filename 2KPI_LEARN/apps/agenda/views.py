@@ -464,7 +464,13 @@ def pilotage(request, promo_id):
                 cible = request.POST.get("cible")
                 if cible not in Promotion.Statut.values:
                     raise workflow.TransitionRefusee(["Statut inconnu."])
-                messages.success(request, workflow.changer_statut_promotion(promo, cible, request.user, motif))
+                semaines = request.POST.get("decalage_semaines")
+                semaines = int(semaines) if semaines and semaines.isdigit() and int(semaines) <= 52 else None
+                messages.success(request, workflow.changer_statut_promotion(promo, cible, request.user, motif,
+                                                                            decalage_semaines=semaines))
+            elif action == "inscriptions":
+                messages.success(request, workflow.changer_inscriptions_closes(
+                    promo, request.POST.get("closes") == "1", request.user))
             elif action == "desarchiver":
                 messages.success(request, workflow.desarchiver(promo, request.user, motif))
             elif action in ("inscription", "paiement"):
@@ -498,13 +504,17 @@ def pilotage(request, promo_id):
         j.libelle_de, j.libelle_vers = libelles.get(j.de, j.de), libelles.get(j.vers, j.vers)
         j.auteur = (j.par.get_full_name() or j.par.username) if j.par else "automatique"
     etapes = workflow.ETAPES_PROMOTION
-    rang = etapes.index(promo.statut)
+    rang = etapes.index(Promotion.Statut.EN_COURS if promo.statut == Promotion.Statut.EN_PAUSE else promo.statut)
+    pause = promo.pause_en_cours
     compte = {s: sum(1 for i in inscriptions if i.statut == s) for s in Inscription.Statut.values}
     return render(request, "agenda/pilotage.html", {
         "promotion": promo, "peut_decider": admin,
         "etapes": [{"valeur": s, "libelle": Promotion.Statut(s).label, "faite": n < rang, "courante": n == rang}
                    for n, s in enumerate(etapes)],
         "actions": workflow.actions_promotion(promo),
+        "pause": pause, "decalage_propose": workflow.semaines_de_pause(pause),
+        "arrets": {cible for de, cible in workflow.MOTIF_OBLIGATOIRE if de == promo.statut},
+        "inscriptions_reglables": promo.statut in Promotion.STATUTS_ADMISSION,
         "inscriptions": inscriptions, "compte": compte, "paiements": Inscription.Paiement.choices,
         "journal": journal,
     })

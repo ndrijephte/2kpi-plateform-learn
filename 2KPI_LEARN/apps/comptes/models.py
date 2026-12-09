@@ -25,6 +25,9 @@ class Profil(models.Model):
     photo = models.FileField(upload_to="profils/", blank=True,
                              validators=[FileExtensionValidator(["png", "jpg", "jpeg", "webp"])])
     bio = models.TextField("Présentation", blank=True)
+    inscription_choisie = models.ForeignKey(
+        "evaluation.Inscription", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+        help_text="Apprenant suivant plusieurs sessions : celle affichée dans son espace (sélecteur de l'en-tête).")
 
     class Meta:
         verbose_name = "Profil"

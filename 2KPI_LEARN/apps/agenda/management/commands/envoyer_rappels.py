@@ -15,7 +15,7 @@ class Command(BaseCommand):
         evenements = Evenement.objects.filter(
             date_debut__date=demain,
             statut__in=[Evenement.Statut.PLANIFIE, Evenement.Statut.CONFIRME],
-        ).select_related("promotion")
+        ).exclude(promotion__statut__in=["en_pause", "archivee"]).select_related("promotion")  # pause : rien
         envoyes = 0
         for ev in evenements:
             for u in apprenants_de(ev.promotion):

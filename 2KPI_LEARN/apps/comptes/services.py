@@ -130,21 +130,18 @@ def creer_compte_apprenant(request, d):
     profil.telephone = d["telephone"].strip()[:40]
     profil.structure = d.get("structure", "").strip()[:200]
     profil.save(update_fields=["categorie", "telephone", "structure"])
-    promo = d.get("promotion")
-    if promo:
-        Candidature.objects.create(
-            nom_complet=user.get_full_name(), email=user.email, telephone=profil.telephone,
-            message=f"Compte créé en ligne ({profil.get_categorie_display()}"
-                    f"{', ' + profil.structure if profil.structure else ''}).",
-            session_code=promo.code_vitrine, session_libelle=promo.nom, promotion=promo, utilisateur=user,
-            ip=request.META.get("REMOTE_ADDR") or None)
+    promos = list(d.get("promotions") or [])
+    demander_sessions(request, user, promos, f"Compte créé en ligne ({profil.get_categorie_display()}"
+                                             f"{', ' + profil.structure if profil.structure else ''}).",
+                      prevenir=False)
+    noms = ", ".join(f"« {p.nom} »" for p in promos)
     notifier_admins(f"Nouveau compte apprenant : {user.get_full_name()}",
                     f"{profil.get_categorie_display()} · {user.email} · {profil.telephone}"
-                    + (f" · demande la session « {promo.nom} »" if promo else ""),
-                    lien=reverse("comptes:candidatures") if promo else reverse("comptes:utilisateur_modifier", args=[user.pk]))
+                    + (f" · demande {'la session' if len(promos) == 1 else 'les sessions'} {noms}" if promos else ""),
+                    lien=reverse("comptes:candidatures") if promos else reverse("comptes:utilisateur_modifier", args=[user.pk]))
     transaction.on_commit(lambda: _envoyer(
         "Bienvenue sur 2KPI Learn - votre compte est créé", "emails/compte_cree.txt", user.email,
-        {"user": user, "promotion": promo, "connexion": request.build_absolute_uri(reverse("login"))}))
+        {"user": user, "promotions": promos, "connexion": request.build_absolute_uri(reverse("login"))}))
     logger.info("Compte apprenant créé en libre-service : %s (%s)", user.username, user.email)
     return user
 
@@ -227,3 +224,35 @@ def prevenir_interesses(promotion):
             interet.save(update_fields=["prevenu_le", "promotion_annoncee"])
             n += 1
     return n
+
+
+def sessions_demandables(user):
+    """Sessions auxquelles l'apprenant peut encore demander à s'inscrire : annoncées, inscriptions non
+    closes, d'une formation qu'il ne suit pas déjà (une inscription par formation), sans demande en attente."""
+    from django.db.models import Q
+    from apps.agenda.models import Promotion
+    from apps.evaluation.models import Inscription
+    deja = Inscription.objects.filter(apprenant=user).exclude(statut=Inscription.Statut.ABANDON) \
+        .values_list("formation_id", flat=True)
+    en_attente = Candidature.objects.filter(Q(utilisateur=user) | Q(email__iexact=user.email),
+                                            statut=Candidature.Statut.NOUVELLE, promotion__isnull=False) \
+        .values_list("promotion_id", flat=True)
+    return (Promotion.objects.filter(statut__in=Promotion.STATUTS_PUBLIABLES, publiee_vitrine=True, active=True,
+                                     inscriptions_closes=False)
+            .exclude(formation_id__in=deja).exclude(pk__in=en_attente)
+            .select_related("formation").order_by("date_debut", "nom"))
+
+
+def demander_sessions(request, user, promotions, message, prevenir=True):
+    """Une candidature par session choisie, à accepter par l'administration (comme celles de la vitrine).
+    `prevenir` : notification aux administrateurs. Retourne les candidatures créées."""
+    profil = user.profil
+    creees = [Candidature.objects.create(
+        nom_complet=user.get_full_name() or user.username, email=user.email, telephone=profil.telephone,
+        message=message, session_code=p.code_vitrine, session_libelle=p.nom, promotion=p, utilisateur=user,
+        ip=request.META.get("REMOTE_ADDR") or None) for p in promotions]
+    if creees and prevenir:
+        noms = ", ".join(f"« {c.session_libelle} »" for c in creees)
+        notifier_admins(f"Demande d'inscription : {user.get_full_name() or user.username}",
+                        f"{len(creees)} session(s) demandée(s) : {noms}.", lien=reverse("comptes:candidatures"))
+    return creees

@@ -191,8 +191,8 @@ class CreationCompteTests(BaseTest):
         self.promo_a.statut = Promotion.Statut.INSCRIPTIONS
         self.promo_a.save()
         r = self.client.get(self.URL + "?session=geoai-a")
-        self.assertEqual(r.context["form"]["promotion"].value(), self.promo_a.pk)
-        r = self.client.post(self.URL, self.donnees(categorie="professionnel", promotion=self.promo_a.pk), follow=True)
+        self.assertEqual(r.context["form"]["promotions"].value(), [self.promo_a.pk])
+        r = self.client.post(self.URL, self.donnees(categorie="professionnel", promotions=[self.promo_a.pk]), follow=True)
         self.assertContains(r, "Inscription en cours de validation")
         c = Candidature.objects.get(email="awa.kone@exemple.org")
         self.assertEqual((c.promotion, c.utilisateur.email, c.statut), (self.promo_a, c.email, "nouvelle"))

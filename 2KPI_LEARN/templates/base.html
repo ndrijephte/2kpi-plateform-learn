@@ -82,6 +82,8 @@
         {% icon "pencil" %}<span>Mes exercices</span></a>
       <a href="{% url 'agenda:mon_agenda' %}" {% if rubrique == "agenda" %}class="active" aria-current="page"{% endif %}>
         {% icon "calendar-days" %}<span>Mon agenda</span></a>
+      <a href="{% url 'comptes:mes_sessions' %}" {% if rubrique == "sessions" %}class="active" aria-current="page"{% endif %}>
+        {% icon "layers" %}<span>Mes sessions</span></a>
       {% endif %}
 
       <p class="nav-section">Compte</p>
@@ -113,6 +115,15 @@
     <header class="topbar">
       <button class="icon-btn menu-btn" type="button" data-nav-open aria-controls="sidebar" aria-expanded="false" aria-label="Ouvrir le menu">{% icon "menu" %}</button>
       <nav class="crumbs" aria-label="Fil d'Ariane">{% block crumbs %}{% endblock %}</nav>
+      {% if sessions_suivies %}
+      <form class="choix-session" method="post" action="{% url 'comptes:choisir_session' %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <label class="sr-only" for="choix-session">Session affichée</label>
+        <select id="choix-session" name="inscription" onchange="this.form.submit()">
+          {% for i in sessions_suivies %}<option value="{{ i.pk }}"{% if session_courante and i.pk == session_courante.pk %} selected{% endif %}>{{ i.promotion.nom }}</option>{% endfor %}
+        </select><noscript><button class="btn btn-sm btn-secondary" type="submit">OK</button></noscript>
+      </form>
+      {% endif %}
       <a class="icon-btn bell" href="{% url 'agenda:notifications' %}" aria-label="Notifications">
         {% icon "bell" %}{% if notifs_non_lues %}<span class="dot"></span>{% endif %}</a>
     </header>
@@ -128,6 +139,7 @@
         {% endfor %}
       </div>
       {% endif %}
+      {% if session_en_pause %}<p class="bandeau-pause" role="status">{% icon "pause" size=16 %} La session « {{ session_en_pause.nom }} » est en pause. Tes contenus déjà ouverts restent accessibles ; la suite reprendra à la reprise de la session.</p>{% endif %}
       {% block content %}{% endblock %}
     </main>
     <footer class="foot">© {% now "Y" %} {{ parametres.nom_plateforme }}{% if parametres.slogan %} - {{ parametres.slogan }}{% endif %}</footer>

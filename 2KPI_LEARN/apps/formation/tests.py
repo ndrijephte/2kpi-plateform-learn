@@ -209,3 +209,43 @@ class RessourcesTests(BaseTest):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, f'href="{reverse("formation:ressource_fichier", args=[r1.pk])}"')
         self.assertContains(r, "r1")
+
+
+class RessourcesParSessionTests(BaseTest):
+    """Ajout de documents : la session choisie limite séances et modules à sa formation."""
+
+    def test_listes_de_la_session(self):
+        from apps.agenda.models import Promotion
+        from apps.formation.models import Formation, Module, Seance
+        autre = Formation.objects.create(titre="WebSIG", slug="websig")
+        m = Module.objects.create(formation=autre, code="W1", titre="Bases", ordre=1)
+        s_autre = Seance.objects.create(module=m, theme="Leaflet")
+        promo_w = Promotion.objects.create(formation=autre, nom="Promo WebSIG", date_debut=self.promo_a.date_debut)
+        c = self.client_de(self.admin)
+        r = c.get(reverse("formation:ressource_ajouter"))
+        self.assertContains(r, 'data-formation="%d"' % autre.pk)  # options marquées pour le filtrage
+        self.assertContains(r, "Choisis la session")
+        # Depuis une séance : sa session est présélectionnée et les listes déjà restreintes
+        s = self.m1.seances.first()
+        form = c.get(reverse("formation:ressource_ajouter") + f"?seance={s.pk}").context["cible"]
+        self.assertEqual(form.initial["promotion"], self.formation.promotions.order_by("-date_debut", "nom").first().pk)
+        self.assertNotIn(s_autre, form.fields["seance"].queryset)
+        # Une séance d'une autre formation que la session choisie est refusée
+        r = c.post("/formation/ressources/ajouter/", {
+            "promotion": promo_w.pk, "seance": s.pk, "docs-TOTAL_FORMS": 1, "docs-INITIAL_FORMS": 0,
+            "docs-0-url": "https://meet.google.com/abc"})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Sélectionnez un choix valide")  # hors des séances de la session
+        r = c.post("/formation/ressources/ajouter/", {
+            "promotion": promo_w.pk, "seance": s_autre.pk, "docs-TOTAL_FORMS": 1, "docs-INITIAL_FORMS": 0,
+            "docs-0-url": "https://meet.google.com/abc"})
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(Ressource.objects.filter(seance=s_autre, type="visio").exists())
+
+    def test_formateur_ne_voit_que_ses_modules_de_la_session(self):
+        c = self.client_de(self.form_a)  # référent de la promo A : tous ses modules
+        r = c.get(reverse("formation:ressource_ajouter"))
+        self.assertContains(r, "Promo A")
+        self.assertNotContains(r, "Promo B")
+        self.assertContains(r, 'data-modules="*"')
+        self.assertContains(r, 'id="types-ressource"')  # tables de la détection automatique

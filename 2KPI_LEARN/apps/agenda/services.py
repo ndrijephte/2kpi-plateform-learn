@@ -16,9 +16,18 @@ def _indisponibilites(promotion):
     return list(Indisponibilite.objects.filter(Q(promotion=promotion) | Q(promotion__isnull=True)))
 
 
-def _creneau(promotion, seance, base_lundi, indispos):
-    """Date/heure d'une séance pour une promotion, en évitant les jours non travaillés."""
+def _pauses(promotion):
+    """Pauses terminées avec décalage des séances, dans l'ordre chronologique."""
+    return list(promotion.pauses.filter(fin__isnull=False, decalage_semaines__gt=0).order_by("debut", "id"))
+
+
+def _creneau(promotion, seance, base_lundi, indispos, pauses=()):
+    """Date/heure d'une séance pour une promotion : décalée des pauses qui la précèdent, en évitant
+    les jours non travaillés."""
     jour = base_lundi + dt.timedelta(weeks=seance.semaine_effective - 1, days=seance.jour)
+    for pause in pauses:
+        if jour >= pause.debut:
+            jour += dt.timedelta(weeks=pause.decalage_semaines)
     for _ in range(6):  # décalage d'une semaine, 6 essais max
         if any(i.couvre(jour) for i in indispos):
             jour += dt.timedelta(weeks=1)
@@ -34,12 +43,12 @@ def synchroniser_agenda(promotion):
     puis crée les événements des nouvelles séances. Retourne (recalés, créés)."""
     from .models import Evenement
     base_lundi = promotion.date_debut - dt.timedelta(days=promotion.date_debut.weekday())
-    indispos = _indisponibilites(promotion)
+    indispos, pauses = _indisponibilites(promotion), _pauses(promotion)
     recales = 0
     for ev in (promotion.evenements.filter(statut=Evenement.Statut.PLANIFIE, seance__isnull=False)
                .select_related("seance__module")):
         s = ev.seance
-        cible = _creneau(promotion, s, base_lundi, indispos)
+        cible = _creneau(promotion, s, base_lundi, indispos, pauses)
         if (ev.date_debut, ev.duree_h, ev.mode, ev.lieu) != (cible, s.duree_prevue_h, s.mode, s.lieu):
             ev.date_debut, ev.duree_h, ev.mode, ev.lieu = cible, s.duree_prevue_h, s.mode, s.lieu
             ev.save(update_fields=["date_debut", "duree_h", "mode", "lieu"])
@@ -55,7 +64,7 @@ def generer_agenda(promotion):
     from .models import Evenement
 
     base_lundi = promotion.date_debut - dt.timedelta(days=promotion.date_debut.weekday())
-    indispos = _indisponibilites(promotion)
+    indispos, pauses = _indisponibilites(promotion), _pauses(promotion)
     crees = 0
     seances = Seance.objects.filter(module__formation=promotion.formation).select_related("module")
     deja = set(Evenement.objects.filter(promotion=promotion, seance__isnull=False)
@@ -65,7 +74,7 @@ def generer_agenda(promotion):
             continue
         Evenement.objects.create(
             promotion=promotion, seance=s,
-            date_debut=_creneau(promotion, s, base_lundi, indispos),
+            date_debut=_creneau(promotion, s, base_lundi, indispos, pauses),
             duree_h=s.duree_prevue_h, mode=s.mode, lieu=s.lieu,
         )
         crees += 1

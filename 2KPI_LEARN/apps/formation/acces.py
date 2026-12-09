@@ -48,6 +48,7 @@ def etats_promotion(promo, modules):
                      .values("seance__module").annotate(d=Min("date_debut"))
                      .values_list("seance__module", "d"))
     aujourd_hui = timezone.localdate()
+    pause = promo.pause_en_cours  # session hibernée : pas de nouvelle ouverture automatique
     etats = {}
     for m in modules:
         decision = decisions.get(m.id, AccesModule.Etat.AUTO)
@@ -58,8 +59,12 @@ def etats_promotion(promo, modules):
         elif promo.ouverture_auto and premieres.get(m.id):
             jour = timezone.localtime(premieres[m.id]).date()
             ouverture = jour - dt.timedelta(days=jour.weekday())
-            etats[m.id] = EtatAcces(aujourd_hui >= ouverture,
-                                    f"Ce module s'ouvrira le {ouverture:%d/%m/%Y}.", ouverture)
+            if pause and ouverture > pause.debut:
+                etats[m.id] = EtatAcces(False, "La session est en pause : ce module s'ouvrira à sa reprise.",
+                                        ouverture)
+            else:
+                etats[m.id] = EtatAcces(aujourd_hui >= ouverture,
+                                        f"Ce module s'ouvrira le {ouverture:%d/%m/%Y}.", ouverture)
         else:
             etats[m.id] = EtatAcces(False, "Ce module n'est pas encore ouvert.")
     return etats

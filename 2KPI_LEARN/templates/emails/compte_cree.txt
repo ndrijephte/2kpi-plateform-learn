@@ -5,8 +5,8 @@ Votre compte 2KPI Learn est créé. Bienvenue !
 Votre identifiant de connexion : {{ user.username }}
 (vous pouvez aussi vous connecter avec votre adresse e-mail : {{ user.email }})
 Connexion : {{ connexion }}
-{% if promotion %}
-Votre demande d'inscription à « {{ promotion.nom }} » a bien été transmise.
+{% if promotions %}
+Votre demande d'inscription {% if promotions|length == 1 %}à « {{ promotions.0.nom }} » a bien été transmise.{% else %}aux sessions {% for p in promotions %}« {{ p.nom }} »{% if not forloop.last %}, {% endif %}{% endfor %} a bien été transmise.{% endif %}
 L'équipe 2KPI vous recontacte pour finaliser l'inscription ; les contenus de la formation
 s'ouvriront dans votre espace dès sa validation.
 {% else %}

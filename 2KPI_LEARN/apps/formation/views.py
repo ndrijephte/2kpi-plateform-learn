@@ -10,7 +10,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from apps.core.fichiers import valider_fichier
 from apps.core.permissions import APPRENANT, formateur_requis, formations_gerables, modules_gerables, role_de
 from .acces import acces_module, etats_formateur, etats_modules
-from .forms import CibleForm, DocumentsFormSet, ObjectifsForm, RessourceForm
+from .forms import CibleForm, DocumentsFormSet, ObjectifsForm, RessourceForm, detection_types
 from .models import Formation, Module, Ressource, Seance
 from apps.agenda.models import Evenement
 from apps.evaluation.models import Livrable
@@ -274,7 +274,7 @@ def ressource_editer(request, pk):
     if not modules.filter(pk=_module_de_ressource(r)).exists():
         raise Http404
     ancien = r.fichier.name if r.fichier else None
-    form = RessourceForm(request.POST or None, request.FILES or None, instance=r, modules=modules)
+    form = RessourceForm(request.POST or None, request.FILES or None, instance=r, modules=modules, user=request.user)
     retour = _retour_sur(request, reverse("formation:ressources"))
     if request.method == "POST" and form.is_valid():
         obj = form.save()
@@ -283,14 +283,14 @@ def ressource_editer(request, pk):
         messages.success(request, f"Ressource « {obj.titre} » mise à jour.")
         return redirect(retour)
     return render(request, "formation/ressource_form.html", {
-        "form": form, "ressource": r, "retour": retour})
+        "form": form, "ressource": r, "retour": retour, "detection": detection_types()})
 
 
 @formateur_requis
 def documents_ajouter(request):
     """Ajout groupé : plusieurs documents (fichiers, notebooks, lien de classe virtuelle…) décrits un à un."""
-    initial = {k: request.GET[k] for k in ("seance", "module") if request.GET.get(k, "").isdigit()}
-    cible = CibleForm(request.POST or None, modules=modules_gerables(request.user), initial=initial)
+    initial = {k: request.GET[k] for k in ("seance", "module", "promotion") if request.GET.get(k, "").isdigit()}
+    cible = CibleForm(request.POST or None, modules=modules_gerables(request.user), initial=initial, user=request.user)
     docs = DocumentsFormSet(request.POST or None, request.FILES or None,
                             queryset=Ressource.objects.none(), prefix="docs")
     retour = _retour_sur(request, reverse("formation:ressources"))
@@ -312,7 +312,8 @@ def documents_ajouter(request):
             messages.success(request, f"{n} document{'s' if n > 1 else ''} ajouté{'s' if n > 1 else ''} "
                                       f"à {seance.theme or seance if seance else module}.")
             return redirect(retour)
-    return render(request, "formation/documents_form.html", {"cible": cible, "docs": docs, "retour": retour})
+    return render(request, "formation/documents_form.html", {"cible": cible, "docs": docs, "retour": retour,
+                                                            "detection": detection_types()})
 
 
 @formateur_requis

@@ -17,6 +17,7 @@ RUBRIQUES = {
     "comptes:utilisateurs": "utilisateurs",
     "comptes:utilisateur_editer": "utilisateurs",
     "comptes:candidatures": "candidatures",
+    "comptes:mes_sessions": "sessions",
     "core": "parametres",
     "formation:ressources": "ressources",
     "formation:ressource_ajouter": "ressources",
@@ -61,6 +62,15 @@ def interface(request):
     if role == ADMIN:
         from apps.comptes.models import Candidature
         ctx["candidatures_nouvelles"] = Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE).count()
+    elif role == APPRENANT:
+        # Plusieurs sessions suivies : sélecteur dans l'en-tête ; session en pause : bandeau
+        from apps.evaluation.utils import inscription_courante, inscriptions_suivies
+        courante = inscription_courante(user)
+        suivies = list(inscriptions_suivies(user))
+        ctx["sessions_suivies"] = suivies if len(suivies) > 1 else []
+        ctx["session_courante"] = courante
+        if courante and courante.promotion_id and courante.promotion.statut == "en_pause":
+            ctx["session_en_pause"] = courante.promotion
     return {**ctx,
         "notifs_non_lues": Notification.objects.filter(destinataire=user, lu=False).count(),
         "role": role,

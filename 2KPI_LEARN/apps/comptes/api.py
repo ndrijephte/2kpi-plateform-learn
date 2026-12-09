@@ -71,6 +71,10 @@ def candidature(request):
 
     promo = (Promotion.objects.filter(code_vitrine=d["session"], active=True).first()
              if d["session"] else None)
+    if promo and promo.inscriptions_closes:
+        return _cors(request, JsonResponse(
+            {"ok": False, "erreur": "Les inscriptions à cette session sont closes. Choisissez une autre session "
+                                    "ou contactez-nous."}, status=409))
     c = Candidature.objects.create(
         nom_complet=d["nom"].strip(), email=d["email"].strip().lower(), telephone=d["telephone"].strip(),
         participants=d["participants"] or 1, message=d["message"], session_code=d["session"],

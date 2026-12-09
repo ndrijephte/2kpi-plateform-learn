@@ -538,6 +538,7 @@ strong { color: var(--navy); }
 /* État de la formation, formations à venir, liste d'intérêt */
 .session-etat { margin: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-soft); }
 .session-etat--ouverte { color: var(--green-dark); }
+.session-etat--closes { color: var(--text-soft); }
 /* Session en cours : mise en valeur sobre (bandeau navy, pastille, avancement) */
 .session-row.is-en-cours { border-color: rgba(92, 122, 58, 0.45); box-shadow: 0 0 0 1px rgba(92, 122, 58, 0.14), var(--shadow-sm); }
 .session-row.is-en-cours:hover { border-color: rgba(92, 122, 58, 0.7); box-shadow: 0 0 0 1px rgba(92, 122, 58, 0.22), var(--shadow); }

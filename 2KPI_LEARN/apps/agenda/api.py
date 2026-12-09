@@ -3,7 +3,8 @@
 GET /api/catalogue/ - formations « au catalogue », avec leur état, leurs sessions ouvertes et la session en
 cours (dates, semaine courante, effectif), mise en valeur sur la vitrine.
 
-GET /api/sessions/ - promotions publiées sur la vitrine (inscriptions ouvertes ou prêtes), au format attendu par
+GET /api/sessions/ - promotions publiées sur la vitrine et réservables (inscriptions ouvertes ou prêtes, non
+closes), au format attendu par
 VITRINE_2KPI/js/sessions-data.js. Lecture seule, données publiques ; CORS limité à
 settings.VITRINE_ORIGINS, jamais mis en cache pour que les places restent exactes.
 """
@@ -34,6 +35,7 @@ def fiche(p, inscrits):
         "lieu": p.lieu or ("En ligne (visioconférence)" if p.mode == Promotion.Mode.EN_LIGNE else ""),
         "placesTotal": p.places_total,
         "placesRestantes": restantes,
+        "inscriptionsCloses": p.inscriptions_closes,
         "prix": p.prix if p.afficher_prix else "",  # affiché seulement si l'administration le décide
         "description": p.description_vitrine or p.formation.description[:300],
     }
@@ -43,7 +45,8 @@ def fiche(p, inscrits):
 def sessions(request):
     if request.method == "OPTIONS":
         return _cors(request, JsonResponse({}, status=204))
-    promos = (Promotion.objects.filter(statut__in=Promotion.STATUTS_PUBLIABLES, publiee_vitrine=True)
+    promos = (Promotion.objects.filter(statut__in=Promotion.STATUTS_PUBLIABLES, publiee_vitrine=True,
+                                       inscriptions_closes=False)  # formulaire d'inscription : réservables seulement
               .exclude(code_vitrine="")
               .select_related("formation")
               .annotate(nb_inscrits=Count("inscriptions", filter=~Q(inscriptions__statut="abandon")))
@@ -113,7 +116,7 @@ def catalogue(request):
     for p in ouvertes:
         par_formation.setdefault(p.formation_id, []).append(fiche(p, p.nb_inscrits))
     en_cours = {}  # la session démarrée le plus récemment, par formation
-    for p in (Promotion.objects.filter(statut=Promotion.Statut.EN_COURS)
+    for p in (Promotion.objects.filter(statut__in=Promotion.STATUTS_DEMARREE)
               .annotate(nb_apprenants=Count("inscriptions", filter=Q(inscriptions__statut="en_cours")))
               .order_by("date_debut")):
         en_cours[p.formation_id] = p

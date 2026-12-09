@@ -1,6 +1,8 @@
 """Workflow 2KPI : cycle de vie des promotions et des inscriptions, identique pour toute formation.
 
 Promotion   : planifiée → inscriptions ouvertes → prête → en cours → clôturée → archivée
+              en cours ⇄ en pause (hibernation, reprise avec décalage des séances) ;
+              en cours / en pause → archivée (arrêt anticipé, motif obligatoire)
 Inscription : admise → confirmée → en cours → validée / non validée   (abandon possible avant la clôture)
 
 Aucun statut ne se modifie à la main : tout passe par changer_statut_promotion() et
@@ -44,12 +46,30 @@ TRANSITIONS_PROMOTION = {
     (P.PRETE, P.INSCRIPTIONS): "Revenir aux inscriptions",
     (P.PRETE, P.EN_COURS): "Démarrer la session",
     (P.EN_COURS, P.CLOTUREE): "Clôturer et calculer les résultats",
+    (P.EN_COURS, P.EN_PAUSE): "Mettre en pause (hiberner)",
+    (P.EN_PAUSE, P.EN_COURS): "Reprendre la session",
+    (P.EN_COURS, P.ARCHIVEE): "Arrêter la session (arrêt anticipé)",
+    (P.EN_PAUSE, P.ARCHIVEE): "Arrêter la session (arrêt anticipé)",
     (P.CLOTUREE, P.ARCHIVEE): "Archiver",
     (P.PLANIFIEE, P.ARCHIVEE): "Annuler la session",
     (P.INSCRIPTIONS, P.ARCHIVEE): "Annuler la session",
     (P.PRETE, P.ARCHIVEE): "Annuler la session",
 }
 ETAPES_PROMOTION = [P.PLANIFIEE, P.INSCRIPTIONS, P.PRETE, P.EN_COURS, P.CLOTUREE, P.ARCHIVEE]
+# Passages qui exigent un motif (affiché aux apprenants et journalisé)
+MOTIF_OBLIGATOIRE = {(P.EN_COURS, P.ARCHIVEE), (P.EN_PAUSE, P.ARCHIVEE)}
+
+
+def arret_anticipe(promo, cible):
+    return (promo.statut, cible) in MOTIF_OBLIGATOIRE
+
+
+def semaines_de_pause(pause, aujourd_hui=None):
+    """Décalage proposé à la reprise : durée de la pause, arrondie à la semaine supérieure."""
+    if pause is None:
+        return 0
+    jours = ((aujourd_hui or timezone.localdate()) - pause.debut).days
+    return max(0, -(-jours // 7))
 
 
 def _inscription_model():
@@ -143,6 +163,19 @@ def conditions_promotion(promo, cible):
         return _conditions_preparation(promo)
     if cible == P.PRETE:
         return _conditions_preparation(promo) + [_condition_effectif(promo)]
+    if cible == P.EN_COURS and promo.statut == P.EN_PAUSE:
+        pause = promo.pause_en_cours
+        return [Condition(True, "Séances restantes", "Choisis ci-dessous de combien de semaines les décaler "
+                          f"(pause depuis le {pause.debut:%d/%m/%Y})." if pause else "")]
+    if cible == P.EN_PAUSE:
+        apprenants, _ = _destinataires(promo)
+        return [Condition(True, "Apprenants et formateurs prévenus",
+                          f"{_pluriel(len(apprenants), 'apprenant')} : modules, rappels et relances gelés pendant la pause.")]
+    if cible == P.ARCHIVEE and arret_anticipe(promo, cible):
+        n = promo.inscriptions.filter(statut__in=_inscription_model().STATUTS_ACTIFS).count()
+        return [Condition(True, "Inscriptions passées en abandon",
+                          f"{_pluriel(n, 'inscription')} en cours ou confirmée(s), sans résultat ni attestation. "
+                          "Motif obligatoire, communiqué aux apprenants.")]
     if cible == P.EN_COURS:
         debut = promo.date_debut <= timezone.localdate()
         return [Condition(debut, "Date de début atteinte",
@@ -172,10 +205,13 @@ def actions_promotion(promo):
 # ---------- Changement de statut d'une promotion ----------
 
 @transaction.atomic
-def changer_statut_promotion(promo, cible, par=None, motif=""):
-    """Applique le passage (ou lève TransitionRefusee). Retourne un message de synthèse."""
+def changer_statut_promotion(promo, cible, par=None, motif="", decalage_semaines=None):
+    """Applique le passage (ou lève TransitionRefusee). Retourne un message de synthèse.
+    `decalage_semaines` : reprise d'une session en pause (None = durée de la pause)."""
     manques = [f"{c.libelle} - {c.detail}" if c.detail else c.libelle
                for c in conditions_promotion(promo, cible) if not c.ok]
+    if arret_anticipe(promo, cible) and not motif.strip():
+        manques.append("Motif renseigné - indique la raison de l'arrêt, elle est communiquée aux apprenants.")
     if manques:
         raise TransitionRefusee(manques)
     de = promo.statut
@@ -196,14 +232,34 @@ def changer_statut_promotion(promo, cible, par=None, motif=""):
         from apps.comptes.services import prevenir_interesses
         n = prevenir_interesses(promo)
         message += f" {_pluriel(n, 'personne intéressée')} prévenue(s) par e-mail." if n else ""
-    if cible == P.EN_COURS:
+    if cible == P.EN_COURS and de == P.EN_PAUSE:
+        message += _reprendre(promo, par, decalage_semaines)
+    elif cible == P.EN_COURS:
         message += _demarrer(promo, par)
+    elif cible == P.EN_PAUSE:
+        message += _mettre_en_pause(promo, par, motif)
     elif cible == P.CLOTUREE:
         message += _cloturer(promo, par)
+    elif cible == P.ARCHIVEE and de in Promotion.STATUTS_DEMARREE:
+        message += _arreter(promo, par, motif)
     elif cible == P.ARCHIVEE and de != P.CLOTUREE:
         n = _abandonner_restantes(promo, par, "Session annulée")
         message += f" {_pluriel(n, 'inscription admise')} passée(s) en abandon." if n else ""
     return message
+
+
+def changer_inscriptions_closes(promo, closes, par=None):
+    """Ferme (ou rouvre) les inscriptions : la session reste annoncée mais refuse les candidatures."""
+    if promo.inscriptions_closes == closes:
+        return f"« {promo.nom} » : rien à changer."
+    promo.inscriptions_closes = closes
+    promo.save(update_fields=["inscriptions_closes"])
+    _journaliser(par, "Inscriptions closes" if closes else "Inscriptions rouvertes", promo.statut, promo.statut,
+                 promotion=promo)
+    if closes:
+        return (f"« {promo.nom} » : inscriptions closes. La session reste affichée sur le site avec cette mention ; "
+                "les candidatures déjà reçues restent à traiter.")
+    return f"« {promo.nom} » : inscriptions rouvertes."
 
 
 def desarchiver(promo, par, motif=""):
@@ -285,9 +341,68 @@ def _cloturer(promo, par):
             + (f" {_pluriel(abandons, 'inscription')} non confirmée(s) passée(s) en abandon." if abandons else ""))
 
 
-def _abandonner_restantes(promo, par, motif):
+def _mettre_en_pause(promo, par, motif):
+    from .models import PauseSession
+    from .services import notifier
+    PauseSession.objects.create(promotion=promo, debut=timezone.localdate(), motif=motif[:300])
+    apprenants, formateurs = _destinataires(promo)
+    notifier(apprenants + formateurs, titre=f"La session « {promo.nom} » est en pause",
+             message=(f"{motif.strip()} - " if motif.strip() else "")
+             + "Les contenus déjà ouverts restent accessibles ; les séances et les ouvertures de modules "
+               "reprendront à la reprise de la session, dont tu seras prévenu(e).",
+             type=Notification.Type.INFO, expediteur=par, lien=reverse("agenda:mon_agenda"))
+    return f" Séances, ouvertures de modules, rappels et relances gelés ; {_pluriel(len(apprenants), 'apprenant')} prévenu(s)."
+
+
+def _reprendre(promo, par, semaines=None):
+    """Clôt la pause et décale de `semaines` les séances non réalisées datées depuis son début."""
+    from .services import notifier, synchroniser_agenda
+    pause = promo.pauses.filter(fin__isnull=True).order_by("-debut").first()
+    semaines = semaines_de_pause(pause) if semaines is None else max(0, int(semaines))
+    deplacees = 0
+    if pause:
+        pause.fin, pause.decalage_semaines = timezone.localdate(), semaines
+        pause.save(update_fields=["fin", "decalage_semaines"])
+        if semaines:
+            depuis = timezone.make_aware(dt.datetime.combine(pause.debut, dt.time.min))
+            # Les séances « planifiées » sont recalées par synchroniser_agenda (qui applique les pauses) ;
+            # les autres séances à venir (confirmées, reportées) sont décalées ici.
+            for ev in promo.evenements.filter(date_debut__gte=depuis).exclude(
+                    statut__in=[Evenement.Statut.PLANIFIE, Evenement.Statut.REALISE, Evenement.Statut.ANNULE]):
+                ev.date_debut += dt.timedelta(weeks=semaines)
+                ev.save(update_fields=["date_debut"])
+                deplacees += 1
+            deplacees += synchroniser_agenda(promo)[0]
+    apprenants, formateurs = _destinataires(promo)
+    notifier(apprenants + formateurs, titre=f"La session « {promo.nom} » reprend",
+             message=(f"Les séances restantes sont décalées de {_pluriel(semaines, 'semaine')} : consulte ton agenda."
+                      if semaines else "Le calendrier reprend comme prévu : consulte ton agenda."),
+             type=Notification.Type.INFO, expediteur=par, lien=reverse("agenda:mon_agenda"))
+    return (f" {_pluriel(deplacees, 'séance')} décalée(s) de {_pluriel(semaines, 'semaine')}." if semaines
+            else " Calendrier inchangé.") + f" {_pluriel(len(apprenants), 'apprenant')} prévenu(s)."
+
+
+def _arreter(promo, par, motif):
+    """Arrêt anticipé : pause close, inscriptions en abandon (sans résultat), apprenants et formateurs prévenus."""
+    from .services import notifier
     Inscription = _inscription_model()
-    restantes = list(promo.inscriptions.filter(statut__in=[Inscription.Statut.ADMISE, Inscription.Statut.CONFIRMEE]))
+    promo.pauses.filter(fin__isnull=True).update(fin=timezone.localdate())
+    apprenants, formateurs = _destinataires(promo)
+    n = _abandonner_restantes(promo, par, f"Arrêt anticipé de la session : {motif}",
+                              statuts=[Inscription.Statut.ADMISE, *Inscription.STATUTS_ACTIFS])
+    if promo.publiee_vitrine:
+        promo.publiee_vitrine = False
+        promo.save(update_fields=["publiee_vitrine"])
+    notifier(apprenants + formateurs, titre=f"La session « {promo.nom} » est arrêtée",
+             message=f"{motif.strip()} - L'équipe 2KPI reviendra vers toi pour la suite (report, autre session).",
+             type=Notification.Type.INFO, expediteur=par, lien=reverse("tableau_bord:accueil"))
+    return f" Arrêt anticipé : {_pluriel(n, 'inscription')} passée(s) en abandon, apprenants et formateurs prévenus."
+
+
+def _abandonner_restantes(promo, par, motif, statuts=None):
+    Inscription = _inscription_model()
+    statuts = statuts or [Inscription.Statut.ADMISE, Inscription.Statut.CONFIRMEE]
+    restantes = list(promo.inscriptions.filter(statut__in=statuts))
     for insc in restantes:
         changer_statut_inscription(insc, Inscription.Statut.ABANDON, par=par, motif=motif, systeme=True)
     return len(restantes)
@@ -354,7 +469,7 @@ def changer_statut_inscription(insc, cible, par=None, motif="", systeme=False):
         notifier([insc.apprenant], titre=f"Inscription confirmée : {insc.promotion.nom}",
                  message=f"Démarrage le {insc.promotion.date_debut:%d/%m/%Y}. Tes modules s'ouvriront au fil du calendrier.",
                  type=Notification.Type.INFO, expediteur=par, lien=reverse("formation:modules"))
-        if insc.promotion.statut == P.EN_COURS:  # arrivée en cours de session
+        if insc.promotion.statut in Promotion.STATUTS_DEMARREE:  # arrivée en cours de session
             changer_statut_inscription(insc, S.EN_COURS, par=par, motif="Promotion déjà démarrée", systeme=True)
     return insc
 

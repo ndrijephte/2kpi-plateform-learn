@@ -8,6 +8,7 @@
     <span class="eyebrow">{% icon "list-checks" size=14 %} Cycle de vie · {{ promotion.formation.titre }}</span>
     <h1>Pilotage - {{ promotion.nom }}</h1>
     {% with etat=promotion.etat_session %}<p><span class="etat-session etat-{{ etat.1 }}">{{ etat.0 }}</span></p>{% endwith %}
+    {% if pause %}<p class="bandeau-pause">{% icon "pause" size=16 %} En pause depuis le {{ pause.debut|date:"d/m/Y" }}{% if pause.motif %} · {{ pause.motif }}{% endif %}. Modules, rappels et relances sont gelés jusqu'à la reprise.</p>{% endif %}
     <p class="muted">Chaque étape ne s'ouvre que lorsque ses conditions sont remplies. Démarrage prévu le {{ promotion.date_debut|date:"d/m/Y" }} ; il se fait automatiquement ce jour-là si la promotion est prête.</p>
   </div>
   <div class="actions">
@@ -38,9 +39,18 @@
       {% if peut_decider and a.possible %}
       <form method="post" class="form-inline" style="margin-top:12px">{% csrf_token %}
         <input type="hidden" name="action" value="promotion"><input type="hidden" name="cible" value="{{ a.cible }}">
-        <div class="field"><label for="m-{{ a.cible }}">Commentaire <small class="muted">(optionnel)</small></label><input id="m-{{ a.cible }}" type="text" name="motif" maxlength="300"></div>
-        <button class="btn{% if a.cible == 'archivee' %} btn-secondary{% endif %}" type="submit"
-          {% if a.cible == "cloturee" %}onclick="return confirm('Clôturer calcule et fige les résultats de chaque apprenant. Continuer ?')"{% elif a.cible == "archivee" %}onclick="return confirm('{{ a.libelle }} ?')"{% endif %}>{{ a.libelle }}</button>
+        {% if pause and a.cible == "en_cours" %}
+        <div class="field"><label for="d-{{ a.cible }}">Décaler les séances restantes de</label>
+          <span class="champ-unite"><input id="d-{{ a.cible }}" type="number" name="decalage_semaines" min="0" max="52" value="{{ decalage_propose }}"> semaine(s)</span>
+          <small class="muted">Durée de la pause arrondie ; 0 = calendrier inchangé.</small></div>
+        {% endif %}
+        {% if a.cible in arrets %}
+        <div class="field"><label for="m-{{ a.cible }}">Motif <small class="muted">(obligatoire, communiqué aux apprenants)</small></label><input id="m-{{ a.cible }}" type="text" name="motif" maxlength="300" required></div>
+        {% else %}
+        <div class="field"><label for="m-{{ a.cible }}">{% if a.cible == "en_pause" %}Motif de la pause{% else %}Commentaire{% endif %} <small class="muted">(optionnel{% if a.cible == "en_pause" %}, communiqué aux apprenants{% endif %})</small></label><input id="m-{{ a.cible }}" type="text" name="motif" maxlength="300"></div>
+        {% endif %}
+        <button class="btn{% if a.cible == 'archivee' %} btn-secondary{% endif %}{% if a.cible in arrets %} btn-danger{% endif %}" type="submit"
+          {% if a.cible == "cloturee" %}onclick="return confirm('Clôturer calcule et fige les résultats de chaque apprenant. Continuer ?')"{% elif a.cible in arrets %}onclick="return confirm('Arrêter la session : les inscriptions en cours passent en abandon, sans résultat ni attestation. Continuer ?')"{% elif a.cible == "archivee" %}onclick="return confirm('{{ a.libelle }} ?')"{% endif %}>{{ a.libelle }}</button>
       </form>
       {% endif %}
     </div>
@@ -53,6 +63,20 @@
       {% endif %}
     </div>
     {% endfor %}
+
+    {% if inscriptions_reglables %}
+    <div class="card diagnostic">
+      <div class="card-head">
+        <h2 class="section-title">{% icon "inbox" size=18 %} Nouvelles inscriptions</h2>
+        {% if promotion.inscriptions_closes %}<span class="pill pill-warn">{% icon "lock" size=12 %} Closes</span>{% else %}<span class="pill pill-ok">{% icon "check" size=12 %} Ouvertes</span>{% endif %}
+      </div>
+      <p class="muted"><small>{% if promotion.inscriptions_closes %}La session n'accepte plus de candidature{% if promotion.publiee_vitrine %} ; elle reste affichée sur le site avec la mention « Inscriptions closes »{% endif %}. Les inscrits continuent normalement.{% else %}Fermer les inscriptions bloque les nouvelles candidatures (site vitrine, création de compte, espace apprenant) sans toucher aux inscrits.{% endif %}</small></p>
+      {% if peut_decider %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="inscriptions">
+        <input type="hidden" name="closes" value="{% if promotion.inscriptions_closes %}0{% else %}1{% endif %}">
+        <button class="btn btn-secondary" type="submit">{% if promotion.inscriptions_closes %}{% icon "unlock" size=16 %} Rouvrir les inscriptions{% else %}{% icon "lock" size=16 %} Fermer les inscriptions{% endif %}</button>
+      </form>{% endif %}
+    </div>
+    {% endif %}
 
     <h2 class="section-title">{% icon "users" size=18 %} Inscriptions
       <small class="muted">{{ compte.admise }} à confirmer · {{ compte.confirmee }} confirmée(s) · {{ compte.en_cours }} en cours{% if compte.validee or compte.non_validee %} · {{ compte.validee }} validée(s) · {{ compte.non_validee }} non validée(s){% endif %}{% if compte.abandon %} · {{ compte.abandon }} abandon(s){% endif %}</small></h2>

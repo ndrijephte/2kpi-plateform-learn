@@ -103,6 +103,18 @@ class ObjectifsForm(ObjectifsMixin, forms.Form):
         self.init_objectifs()
 
 
+class _SelectDonnees(forms.Select):
+    """Liste déroulante dont chaque option porte des attributs data-* (filtrage par session côté page)."""
+    donnees = staticmethod(lambda objet: {})
+
+    def create_option(self, name, value, *a, **kw):
+        option = super().create_option(name, value, *a, **kw)
+        objet = getattr(value, "instance", None)
+        if objet is not None:
+            option["attrs"].update(self.donnees(objet))
+        return option
+
+
 class _SeanceChoix(forms.ModelChoiceField):
     def label_from_instance(self, s):
         return f"{s.module.code} · séance {s.ordre} - {s.theme or s.get_jour_display()}"
@@ -113,17 +125,98 @@ class _ModuleChoix(forms.ModelChoiceField):
         return f"{m.code} - {m.titre}"
 
 
-class _CibleMixin:
-    """Rattachement à une séance OU à un module parmi ceux attribués à l'utilisateur."""
+class _SessionChoix(forms.ModelChoiceField):
+    def label_from_instance(self, p):
+        return f"{p.nom} · {p.formation.titre}"
 
-    def _init_cibles(self, modules):
-        self.fields["seance"].queryset = (Seance.objects.filter(module__in=modules)
-                                          .select_related("module").order_by("module__ordre", "ordre"))
-        self.fields["module"].queryset = Module.objects.filter(pk__in=modules.values("pk")).order_by("ordre")
+
+def _champ_session():
+    from apps.agenda.models import Promotion
+    return _SessionChoix(label="Session", queryset=Promotion.objects.none(), required=False,
+                         empty_label="— Choisis la session —",
+                         help_text="Seuls ses modules et séances sont proposés. Le document sert à toutes les "
+                                   "sessions de la même formation.")
+
+
+class _CibleMixin:
+    """Rattachement à une séance OU à un module parmi ceux attribués à l'utilisateur, choisis dans une
+    session : la session limite les listes aux modules et séances de sa formation (et, pour un
+    formateur, aux modules qui lui sont confiés dans cette session)."""
+
+    def _init_cibles(self, modules, user=None):
+        from apps.core.permissions import interventions, promotions_visibles
+        self.perimetre = interventions(user) if user is not None else None
+        promos = (promotions_visibles(user) if user is not None else None)
+        if promos is not None:
+            promos = (promos.filter(active=True, formation__modules__in=modules).distinct()
+                      .select_related("formation").order_by("-date_debut", "nom"))
+        seances = (Seance.objects.filter(module__in=modules).select_related("module")
+                   .order_by("module__formation__titre", "module__ordre", "ordre"))
+        modules_qs = Module.objects.filter(pk__in=modules.values("pk")).order_by("formation__titre", "ordre")
+        session = self._session_connue(promos)
+        if session is not None:  # listes déjà restreintes (rechargement, lien depuis une séance)
+            seances = seances.filter(module__in=self._modules_session(session, modules_qs))
+            modules_qs = self._modules_session(session, modules_qs)
+        self.fields["seance"].queryset, self.fields["module"].queryset = seances, modules_qs
+        self.fields["seance"].widget = _SelectDonnees(attrs={"data-cible": "seance"})
+        self.fields["seance"].widget.donnees = lambda s: {"data-formation": s.module.formation_id,
+                                                          "data-module": s.module_id}
+        self.fields["module"].widget = _SelectDonnees(attrs={"data-cible": "module"})
+        self.fields["module"].widget.donnees = lambda m: {"data-formation": m.formation_id, "data-module": m.pk}
+        self.fields["seance"].widget.choices = self.fields["seance"].choices
+        self.fields["module"].widget.choices = self.fields["module"].choices
+        if promos is None or not promos.exists():
+            del self.fields["promotion"]
+            return
+        perimetre = self.perimetre or {}
+        champ = self.fields["promotion"]
+        champ.queryset = promos
+        champ.widget = _SelectDonnees(attrs={"data-session": ""})
+        champ.widget.donnees = lambda p: {
+            "data-formation": p.formation_id,
+            "data-modules": "*" if self.perimetre is None or perimetre.get(p.pk) is None
+            else ",".join(str(i) for i in sorted(perimetre[p.pk]))}
+        champ.widget.choices = champ.choices
+        if session is not None:
+            self.initial.setdefault("promotion", session.pk)
+        if promos.count() == 1:
+            self.initial.setdefault("promotion", promos.first().pk)
+        # Facultative à l'envoi : la séance ou le module visé suffit à situer la formation.
+        # Le champ session en tête du formulaire
+        self.order_fields(["promotion"] + [n for n in self.fields if n != "promotion"])
+
+    def _session_connue(self, promos):
+        """Session déjà déterminée : envoyée, initiale, ou déduite de la séance / du module visé."""
+        if promos is None:
+            return None
+        valeur = self.data.get(self.add_prefix("promotion")) if self.is_bound else self.initial.get("promotion")
+        if str(valeur or "").isdigit():
+            return promos.filter(pk=valeur).first()
+        cible = None
+        seance = self.initial.get("seance") or getattr(getattr(self, "instance", None), "seance_id", None)
+        module = self.initial.get("module") or getattr(getattr(self, "instance", None), "module_id", None)
+        if seance:
+            cible = Seance.objects.filter(pk=seance).values_list("module__formation_id", flat=True).first()
+        elif module:
+            cible = Module.objects.filter(pk=module).values_list("formation_id", flat=True).first()
+        if cible and not self.is_bound:
+            return promos.filter(formation_id=cible).first()
+        return None
+
+    def _modules_session(self, session, modules_qs):
+        qs = modules_qs.filter(formation_id=session.formation_id)
+        autorises = (self.perimetre or {}).get(session.pk) if self.perimetre is not None else None
+        return qs if autorises is None else qs.filter(pk__in=autorises)
 
     def _verifier_cible(self, d):
         if bool(d.get("seance")) == bool(d.get("module")):
             raise forms.ValidationError("Rattache la ressource à une séance OU à un module (un seul des deux).")
+        session = d.get("promotion")
+        if session is not None:
+            module = d["seance"].module if d.get("seance") else d.get("module")
+            if module and not self._modules_session(session, Module.objects.filter(pk=module.pk)).exists():
+                raise forms.ValidationError(f"Ce module ou cette séance ne fait pas partie de la session "
+                                            f"« {session.nom} ».")
 
 
 def _valider_depot(f):
@@ -178,6 +271,7 @@ class FichierPriveInput(forms.ClearableFileInput):
 
 class RessourceForm(_CibleMixin, forms.ModelForm):
     """Modification d'une ressource existante."""
+    promotion = _champ_session()
     seance = _SeanceChoix(label="Séance", queryset=Seance.objects.none(), required=False)
     module = _ModuleChoix(label="… ou module entier", queryset=Module.objects.none(), required=False,
                           help_text="Choisis une séance OU un module (ressource commune à tout le module).")
@@ -192,9 +286,9 @@ class RessourceForm(_CibleMixin, forms.ModelForm):
                       "url": "Lien externe : classe virtuelle (Meet, Zoom, Teams), vidéo, dépôt GitHub, données…",
                       "ordre": "Position dans la liste (0 = en premier)."}
 
-    def __init__(self, *a, modules=None, **kw):
+    def __init__(self, *a, modules=None, user=None, **kw):
         super().__init__(*a, **kw)
-        self._init_cibles(modules if modules is not None else Module.objects.none())
+        self._init_cibles(modules if modules is not None else Module.objects.none(), user)
         self.fields["type"].initial = self.instance.type if self.instance.pk else ""
         if self.instance.pk:
             from django.urls import reverse
@@ -226,13 +320,14 @@ class RessourceForm(_CibleMixin, forms.ModelForm):
 
 class CibleForm(_CibleMixin, forms.Form):
     """Ajout groupé : séance ou module qui recevra tous les documents."""
+    promotion = _champ_session()
     seance = _SeanceChoix(label="Séance", queryset=Seance.objects.none(), required=False)
     module = _ModuleChoix(label="… ou module entier", queryset=Module.objects.none(), required=False,
                           help_text="Documents communs à toutes les séances du module.")
 
-    def __init__(self, *a, modules=None, **kw):
+    def __init__(self, *a, modules=None, user=None, **kw):
         super().__init__(*a, **kw)
-        self._init_cibles(modules if modules is not None else Module.objects.none())
+        self._init_cibles(modules if modules is not None else Module.objects.none(), user)
 
     def clean(self):
         d = super().clean()
@@ -283,3 +378,9 @@ class DocumentForm(forms.ModelForm):
 
 DocumentsFormSet = forms.modelformset_factory(Ressource, form=DocumentForm, extra=1, max_num=20,
                                               validate_max=True, can_delete=False)
+
+
+def detection_types():
+    """Tables de la détection automatique (extension, hôte du lien → type), pour l'aperçu dans la page."""
+    from apps.core.fichiers import HOTES, TYPES
+    return {"extensions": TYPES, "hotes": HOTES, "libelles": dict(Ressource.Type.choices)}

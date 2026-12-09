@@ -184,10 +184,11 @@ class CreationCompteForm(forms.Form):
     email = forms.EmailField(label="E-mail", help_text="Sert aussi d'identifiant de connexion.")
     telephone = forms.CharField(label="Téléphone (WhatsApp de préférence)", max_length=40)
     structure = forms.CharField(label="Université / école ou structure", max_length=200, required=False)
-    promotion = forms.ModelChoiceField(
-        label="Session souhaitée", required=False, empty_label="— Je choisirai plus tard —",
-        queryset=Promotion.objects.none(),
-        help_text="Facultatif : votre demande d'inscription sera transmise à l'équipe 2KPI.")
+    promotions = forms.ModelMultipleChoiceField(
+        label="Sessions souhaitées", required=False, queryset=Promotion.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Facultatif, une ou plusieurs (une par formation) : chaque demande est transmise à l'équipe "
+                  "2KPI. Vous pourrez en ajouter d'autres depuis votre espace, rubrique « Mes sessions ».")
     password1 = forms.CharField(label="Mot de passe", strip=False, widget=forms.PasswordInput(
         attrs={"autocomplete": "new-password"}), help_text="8 caractères minimum, pas uniquement des chiffres.")
     password2 = forms.CharField(label="Confirmer le mot de passe", strip=False,
@@ -197,9 +198,12 @@ class CreationCompteForm(forms.Form):
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.fields["promotion"].queryset = (
-            Promotion.objects.filter(active=True, publiee_vitrine=True).select_related("formation")
-            .order_by("date_debut"))
+        self.fields["promotions"].queryset = (
+            Promotion.objects.filter(active=True, publiee_vitrine=True, inscriptions_closes=False,
+                                     statut__in=Promotion.STATUTS_PUBLIABLES)
+            .select_related("formation").order_by("date_debut"))
+        self.fields["promotions"].label_from_instance = \
+            lambda p: f"{p.nom} · {p.date_affichage or p.date_debut.strftime('%d/%m/%Y')}"
         self.fields["email"].widget.attrs["autocomplete"] = "email"
         self.fields["telephone"].widget.attrs.update({"autocomplete": "tel", "type": "tel"})
 
@@ -209,6 +213,9 @@ class CreationCompteForm(forms.Form):
             raise forms.ValidationError("Un compte existe déjà avec cet e-mail : connectez-vous, ou utilisez "
                                         "« Mot de passe oublié » si vous ne vous en souvenez plus.")
         return e
+
+    def clean_promotions(self):
+        return une_session_par_formation(self.cleaned_data["promotions"])
 
     def clean(self):
         d = super().clean()
@@ -269,3 +276,14 @@ class MotDePasseOublieForm(PasswordResetForm):
         contexte = {"site_nom": f"{p.nom_plateforme} {p.suffixe}".strip(),
                     "jours": settings.PASSWORD_RESET_TIMEOUT // 86400, **(extra_email_context or {})}
         return super().save(*a, use_https=use_https or not settings.DEBUG, extra_email_context=contexte, **kw)
+
+
+def une_session_par_formation(promotions):
+    """Une inscription par formation : deux sessions d'une même formation ne peuvent pas être demandées."""
+    vues = {}
+    for p in promotions:
+        if p.formation_id in vues:
+            raise forms.ValidationError(f"« {vues[p.formation_id].nom} » et « {p.nom} » relèvent de la même "
+                                        f"formation ({p.formation.titre}) : choisis-en une seule.")
+        vues[p.formation_id] = p
+    return list(promotions)

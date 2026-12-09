@@ -12,13 +12,16 @@ class Promotion(models.Model):
         INSCRIPTIONS = "inscriptions", "Inscriptions ouvertes"
         PRETE = "prete", "Prête à démarrer"
         EN_COURS = "en_cours", "En cours"
+        EN_PAUSE = "en_pause", "En pause"
         CLOTUREE = "cloturee", "Clôturée"
         ARCHIVEE = "archivee", "Archivée"
 
     # Statuts où la session est annoncée sur la vitrine et accepte des candidatures
     STATUTS_PUBLIABLES = (Statut.INSCRIPTIONS, Statut.PRETE)
     # Statuts où l'administration peut admettre ou confirmer un apprenant
-    STATUTS_ADMISSION = (Statut.INSCRIPTIONS, Statut.PRETE, Statut.EN_COURS)
+    STATUTS_ADMISSION = (Statut.INSCRIPTIONS, Statut.PRETE, Statut.EN_COURS, Statut.EN_PAUSE)
+    # Statuts d'une session qui a démarré et n'est pas terminée
+    STATUTS_DEMARREE = (Statut.EN_COURS, Statut.EN_PAUSE)
 
     formation = models.ForeignKey(Formation, on_delete=models.CASCADE, related_name="promotions")
     nom = models.CharField(max_length=200)
@@ -30,6 +33,10 @@ class Promotion(models.Model):
                                             "D'autres formateurs s'ajoutent module par module (Affectations).")
     statut = models.CharField(max_length=12, choices=Statut.choices, default=Statut.PLANIFIEE, editable=False)
     active = models.BooleanField(default=True, editable=False, help_text="Déduit du statut : faux une fois archivée.")
+    inscriptions_closes = models.BooleanField(
+        "Inscriptions closes", default=False, editable=False,
+        help_text="Décision de l'administration (Pilotage) : la session reste affichée mais n'accepte plus "
+                  "de nouvelle candidature. Les inscrits continuent normalement.")
     effectif_minimum = models.PositiveSmallIntegerField(
         "Effectif minimum", default=1,
         help_text="Inscriptions confirmées nécessaires pour déclarer la promotion prête à démarrer.")
@@ -85,6 +92,7 @@ class Promotion(models.Model):
         Statut.INSCRIPTIONS: ("En ligne", "en-ligne"),
         Statut.PRETE: ("En ligne · prête", "en-ligne"),
         Statut.EN_COURS: ("En cours", "en-cours"),
+        Statut.EN_PAUSE: ("En pause", "en-pause"),
         Statut.CLOTUREE: ("Terminée", "terminee"),
         Statut.ARCHIVEE: ("Archivée", "archivee"),
     }
@@ -92,9 +100,24 @@ class Promotion(models.Model):
     @property
     def etat_session(self):
         """(libellé, classe CSS) : Brouillon, En ligne, Complète, En cours, Terminée, Archivée."""
+        if self.inscriptions_closes and self.statut in self.STATUTS_PUBLIABLES:
+            return "Inscriptions closes", "closes"
         if self.publiee_vitrine and self.places_restantes == 0:
             return "Complète", "complete"
         return self.ETATS_SESSION[self.statut]
+
+    @property
+    def accepte_candidatures(self):
+        """Annoncée sur la vitrine et ouverte aux demandes (ni close, ni démarrée)."""
+        return (self.publiee_vitrine and self.statut in self.STATUTS_PUBLIABLES
+                and not self.inscriptions_closes and self.active)
+
+    @property
+    def pause_en_cours(self):
+        """PauseSession ouverte (session hibernée), ou None."""
+        if self.statut != self.Statut.EN_PAUSE:
+            return None
+        return self.pauses.filter(fin__isnull=True).order_by("-debut").first()
 
     @property
     def lien_vitrine(self):
@@ -127,6 +150,26 @@ class Promotion(models.Model):
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = set(kwargs["update_fields"]) | {"code_vitrine"}
         super().save(*args, **kwargs)
+
+
+class PauseSession(models.Model):
+    """Mise en pause (hibernation) d'une session en cours. Pendant la pause : pas d'ouverture automatique
+    de module, pas de rappel ni de relance. À la reprise, les séances restantes peuvent être décalées de
+    `decalage_semaines` : ce décalage est appliqué à toute séance datée à partir du début de la pause,
+    y compris quand l'agenda est recalculé plus tard (services._creneau)."""
+    promotion = models.ForeignKey(Promotion, on_delete=models.CASCADE, related_name="pauses")
+    debut = models.DateField("Début de la pause")
+    fin = models.DateField("Reprise", null=True, blank=True)
+    decalage_semaines = models.PositiveSmallIntegerField("Séances décalées de (semaines)", default=0)
+    motif = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = "Pause de session"
+        verbose_name_plural = "Pauses de session"
+        ordering = ["debut", "id"]
+
+    def __str__(self):
+        return f"{self.promotion} · pause du {self.debut:%d/%m/%Y}"
 
 
 class AccesModule(models.Model):

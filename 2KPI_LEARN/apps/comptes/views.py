@@ -283,8 +283,8 @@ def creer_compte(request):
         return redirect("tableau_bord:accueil")
     code = request.GET.get("session", "")
     form = CreationCompteForm(request.POST or None, initial={
-        "promotion": Promotion.objects.filter(code_vitrine=code, active=True, publiee_vitrine=True).first()
-        if code else None})
+        "promotions": list(Promotion.objects.filter(code_vitrine=code, active=True, publiee_vitrine=True,
+                                                    inscriptions_closes=False)) if code else []})
     if request.method == "POST" and form.is_valid():
         if form.cleaned_data["site_web"]:  # robot : on ne crée rien
             return redirect("login")
@@ -322,3 +322,59 @@ class MotDePasseOublieView(auth_views.PasswordResetView):
                            email, self.request.META.get("REMOTE_ADDR"))
             return redirect(self.get_success_url())
         return super().form_valid(form)
+
+
+# ---------- Apprenant : sessions suivies, demandes d'inscription, choix de la session affichée ----------
+
+@login_required
+def mes_sessions(request):
+    from django.db.models import Q
+    from .models import Candidature
+    from .services import demander_sessions, sessions_demandables
+    from django.core.exceptions import ValidationError
+    from .forms import une_session_par_formation
+    if role_de(request.user) != "apprenant":
+        return redirect("tableau_bord:accueil")
+    ouvertes = sessions_demandables(request.user)
+    if request.method == "POST":
+        ids = [i for i in request.POST.getlist("promotions") if i.isdigit()]
+        choisies = list(ouvertes.filter(pk__in=ids))
+        if not choisies:
+            messages.error(request, "Coche au moins une session.")
+        else:
+            try:
+                choisies = une_session_par_formation(choisies)
+            except ValidationError as e:
+                messages.error(request, " ".join(e.messages))
+            else:
+                demander_sessions(request, request.user, choisies, "Demande depuis l'espace apprenant (Mes sessions).")
+                messages.success(request, f"Demande envoyée pour {len(choisies)} session(s) : l'équipe 2KPI te "
+                                          "confirmera ton admission, puis l'inscription après le paiement.")
+                return redirect("comptes:mes_sessions")
+    inscriptions = list(Inscription.objects.filter(apprenant=request.user)
+                        .select_related("formation", "promotion").order_by("-id"))
+    from apps.evaluation.utils import inscription_courante
+    courante = inscription_courante(request.user)
+    demandes = (Candidature.objects.filter(Q(utilisateur=request.user) | Q(email__iexact=request.user.email))
+                .filter(statut=Candidature.Statut.NOUVELLE).select_related("promotion").order_by("-date_reception"))
+    return render(request, "comptes/mes_sessions.html", {
+        "inscriptions": inscriptions, "courante": courante, "demandes": demandes, "ouvertes": ouvertes,
+        "cochees": request.POST.getlist("promotions")})
+
+
+@login_required
+def choisir_session(request):
+    """Sélecteur de l'en-tête : session affichée dans l'espace d'un apprenant qui en suit plusieurs."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    from apps.evaluation.utils import inscriptions_suivies
+    suite = request.POST.get("next") or ""
+    if not url_has_allowed_host_and_scheme(suite, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        suite = reverse("tableau_bord:accueil")
+    if request.method == "POST":
+        insc = inscriptions_suivies(request.user).filter(pk=request.POST.get("inscription") or None).first()
+        if insc:
+            profil = request.user.profil
+            profil.inscription_choisie = insc
+            profil.save(update_fields=["inscription_choisie"])
+            messages.info(request, f"Session affichée : {insc.promotion.nom} ({insc.formation.titre}).")
+    return redirect(suite)
