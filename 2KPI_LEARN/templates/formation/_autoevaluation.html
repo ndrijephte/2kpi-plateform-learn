@@ -1,48 +1,60 @@
-{% load ui %}
+{% load ui static %}
 {% if peut_s_evaluer %}
 {% if objectifs %}
-<form method="post" class="card autoeval" id="autoevaluation">{% csrf_token %}
+<form method="post" class="card autoeval" id="autoevaluation" data-autoeval>{% csrf_token %}
   <input type="hidden" name="action" value="autoevaluation">
-  <div class="card-head">
+  <div class="autoeval-tete">
     <h2 class="section-title">{% icon "target" size=18 %} Mon auto-évaluation</h2>
-    <span class="pill{% if bilan_autoeval.complet %} pill-ok{% endif %}">{{ bilan_autoeval.evalues }}/{{ bilan_autoeval.total }} objectif{{ bilan_autoeval.total|pluralize }} évalué{{ bilan_autoeval.evalues|pluralize }}</span>
+    <div class="autoeval-bilan" aria-live="polite">
+      <span class="voyant {% if bilan_autoeval.complet %}voyant-ok{% elif bilan_autoeval.evalues %}voyant-warn{% endif %}" data-bilan-voyant
+            data-info="Objectifs évalués / objectifs de la séance"><b data-bilan-evalues>{{ bilan_autoeval.evalues }}</b>/{{ bilan_autoeval.total }}</span>
+      <span class="voyant voyant-ok" data-info="Objectifs acquis (« En autonomie » ou plus)">{% icon "award" size=13 %} <b data-bilan-acquis>{{ bilan_autoeval.acquis }}</b></span>
+      <span class="autoeval-sauve" data-sauve hidden>{% icon "check" size=13 %} Enregistré</span>
+    </div>
   </div>
-  <p class="muted autoeval-consigne">À la fin de la séance, <strong>je suis capable de…</strong> Positionne-toi honnêtement : c'est pour toi et pour aider ton formateur à adapter la suite. Tu pourras te réévaluer à tout moment.</p>
+  <div class="progress autoeval-jauge" aria-hidden="true"><span data-bilan-jauge style="width:{% widthratio bilan_autoeval.evalues bilan_autoeval.total 100 %}%"></span></div>
+  <p class="autoeval-consigne">{% icon "graduation-cap" size=15 %} <strong>Je suis capable de…</strong>
+    <span class="info-bulle" tabindex="0" data-info="Positionne-toi honnêtement : c'est pour toi et pour aider ton formateur. Chaque clic est enregistré, tu peux changer d'avis à tout moment.">{% icon "info" size=14 %}</span></p>
 
   {% for item in objectifs %}{% with o=item.objectif a=item.eval %}
-  <fieldset class="objectif">
+  <fieldset class="objectif" data-objectif="{{ o.pk }}">
     <legend><span class="objectif-num">{{ forloop.counter }}</span><span>{{ o.libelle }}</span></legend>
     <div class="echelle" role="radiogroup" aria-label="Mon niveau pour : {{ o.libelle }}">
       {% for v, lib, aide in niveaux %}
       <label class="echelle-choix niveau-{{ v }}" title="{{ aide }}">
         <input type="radio" name="niveau_{{ o.pk }}" value="{{ v }}" {% if a.niveau == v %}checked{% endif %}>
-        <span><b>{{ v }}</b>{{ lib }}</span>
+        <span>{% if v == 1 %}{% icon "clock" size=18 %}{% elif v == 2 %}{% icon "users" size=18 %}{% elif v == 3 %}{% icon "user-check" size=18 %}{% else %}{% icon "graduation-cap" size=18 %}{% endif %}<small>{{ lib }}</small></span>
       </label>
       {% endfor %}
     </div>
-    {% if a %}<p class="objectif-etat">
-      {% if a.acquis %}<span class="pill pill-ok">{% icon "check" size=12 %} Acquis</span>{% else %}<span class="pill pill-warn">À retravailler</span>{% endif %}
-      {% if a.progression > 0 %}<small class="progres">{% icon "trending-up" size=13 %} +{{ a.progression }} depuis ta première évaluation</small>{% endif %}
-      <small class="muted">· mis à jour le {{ a.modifie_le|date:"d/m à H:i" }}</small></p>{% endif %}
-    <details class="objectif-plus" {% if a.commentaire or a.besoin_aide %}open{% endif %}>
-      <summary class="link">{% icon "pencil" size=13 %} Préciser / demander de l'aide</summary>
-      <textarea name="commentaire_{{ o.pk }}" rows="2" maxlength="500" placeholder="Ce qui me bloque, ce que j'ai compris, une question…" aria-label="Commentaire sur : {{ o.libelle }}">{{ a.commentaire }}</textarea>
-      <label class="case"><input type="checkbox" name="aide_{{ o.pk }}" {% if a.besoin_aide %}checked{% endif %}> Je souhaite en reparler avec le formateur</label>
-    </details>
+    <div class="objectif-etat">
+      <span class="voyant {% if a %}{% if a.acquis %}voyant-ok{% else %}voyant-warn{% endif %}{% endif %}" data-etat>{% if a %}{% if a.acquis %}Acquis{% else %}À retravailler{% endif %}{% else %}À évaluer{% endif %}</span>
+      <small class="progres" data-progres {% if not a or a.progression <= 0 %}hidden{% endif %} title="Depuis ta première évaluation">{% icon "trending-up" size=13 %} +<b>{{ a.progression|default:0 }}</b></small>
+      <small class="muted" data-modifie title="Dernière mise à jour">{% if a %}{% icon "clock" size=12 %} {{ a.modifie_le|date:"d/m H:i" }}{% endif %}</small>
+      <span class="objectif-outils">
+        <label class="bouton-bascule" title="Je souhaite en reparler avec le formateur">
+          <input type="checkbox" name="aide_{{ o.pk }}" {% if a.besoin_aide %}checked{% endif %} {% if not a %}disabled{% endif %}>
+          <span>{% icon "bell" size=14 %}<span class="sr-only">Demander de l'aide</span></span></label>
+        <button type="button" class="bouton-bascule" data-note aria-expanded="{% if a.commentaire %}true{% else %}false{% endif %}" title="Ajouter une note" {% if not a %}disabled{% endif %}>{% icon "pencil" size=14 %}<span class="sr-only">Note</span></button>
+      </span>
+    </div>
+    <textarea class="objectif-note" name="commentaire_{{ o.pk }}" rows="2" maxlength="500" placeholder="Ce qui me bloque, ce que j'ai compris, une question…" aria-label="Note sur : {{ o.libelle }}" {% if not a.commentaire %}hidden{% endif %}>{{ a.commentaire }}</textarea>
   </fieldset>
   {% endwith %}{% endfor %}
 
-  <details class="echelle-legende">
-    <summary class="link">{% icon "info" size=13 %} Que signifient les niveaux ?</summary>
-    <dl>{% for v, lib, aide in niveaux %}<dt class="niveau-{{ v }}"><b>{{ v }}</b> {{ lib }}</dt><dd>{{ aide }}</dd>{% endfor %}</dl>
-  </details>
-  <div class="btn-row"><button class="btn" type="submit">{% icon "check" size=16 %} Enregistrer mon auto-évaluation</button>
-    <a class="link" href="{% url 'evaluation:mes_acquis' %}">Tous mes acquis {% icon "arrow-right" size=14 %}</a></div>
+  <div class="autoeval-pied">
+    <span class="echelle-cle">{% for v, lib, aide in niveaux %}<span title="{{ aide }}"><i class="niveau-{{ v }}"></i>{{ lib }}</span>{% endfor %}</span>
+    <span class="btn-row">
+      <button class="btn" type="submit" data-sans-js>{% icon "check" size=16 %} Enregistrer</button>
+      <a class="btn btn-sm btn-secondary" href="{% url 'evaluation:mes_acquis' %}">{% icon "award" size=14 %} Mes acquis</a>
+    </span>
+  </div>
 </form>
+<script src="{% static 'js/autoeval.js' %}" defer></script>
 {% else %}
 <div class="card" id="autoevaluation">
   <h2 class="section-title">{% icon "target" size=18 %} Mon auto-évaluation</h2>
-  <div class="empty"><span class="ico-tile">{% icon "target" %}</span><strong>Objectifs pas encore publiés</strong>Ton formateur va définir les objectifs de cette séance : tu pourras alors t'auto-évaluer sur chacun et suivre ta progression. Tu seras prévenu par une notification.</div>
+  <div class="empty"><span class="ico-tile">{% icon "target" %}</span><strong>Objectifs pas encore publiés</strong>Tu seras prévenu par une notification dès que ton formateur les publie.</div>
 </div>
 {% endif %}
 

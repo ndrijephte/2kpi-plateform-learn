@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Mes prérequis - {{ site_nom }}{% endblock %}
+{% block crumbs %}{% icon "list-checks" size=16 %}<span>Mes prérequis</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{% icon "graduation-cap" size=14 %} Mon inscription</span>
+    <h1>Mes prérequis</h1>
+    <p class="parcours-mini">
+      <span>{% icon "pencil" size=14 %} Je déclare</span>{% icon "chevron-right" size=14 %}
+      <span>{% icon "user-check" size=14 %} Mon formateur vérifie</span>{% icon "chevron-right" size=14 %}
+      <span>{% icon "circle-check" size=14 %} Validé</span></p>
+  </div>
+</div>
+
+{% for b in blocs %}{% with i=b.inscription %}
+<section class="card prq-bloc">
+  <div class="prq-tete">
+    <div><h2 class="section-title">{% icon "layers" size=18 %} {{ i.promotion.nom|default:i.formation.titre }}</h2>
+      <small class="muted">{{ i.formation.titre }}</small></div>
+    <div class="prq-score" title="Prérequis validés">
+      <span class="anneau" style="--pct:{{ b.pct }}"><b>{{ b.valides }}</b>/{{ b.total }}</span></div>
+  </div>
+  <ul class="prq-liste">
+    {% for p, pi in b.lignes %}{% with etape=pi.etape|default:"a_faire" %}
+    <li class="prq prq-{{ etape }}" id="p{{ p.pk }}">
+      <div class="prq-info">
+        <span class="voyant {% if etape == 'valide' %}voyant-ok{% elif etape == 'attente' %}voyant-warn{% elif etape == 'refuse' %}voyant-ko{% endif %}">
+          {% if etape == "valide" %}Validé{% elif etape == "attente" %}En vérification{% elif etape == "refuse" %}À reprendre{% else %}À déclarer{% endif %}</span>
+        <strong>{{ p.libelle }}</strong>
+        {% if p.obligatoire %}<span class="pill" title="Obligatoire pour confirmer ton inscription">{% icon "lock" size=11 %}</span>{% endif %}
+        {% if p.justificatif %}<span class="pill" title="Une preuve est demandée">{% icon "camera" size=11 %}</span>{% endif %}
+        {% if p.aide %}<span class="info-bulle" tabindex="0" data-info="{{ p.aide }}">{% icon "info" size=14 %}</span>{% endif %}
+      </div>
+      {% if etape == "valide" %}
+        <small class="muted">{% icon "user-check" size=12 %} {{ pi.verifie_par.get_full_name|default:"Équipe 2KPI" }}{% if pi.verifie_le %} · {{ pi.verifie_le|date:"d/m" }}{% endif %}</small>
+      {% elif etape == "attente" %}
+        <small class="muted">{% icon "clock" size=12 %} Envoyé le {{ pi.declare_le|date:"d/m H:i" }}{% if pi.justificatif %} · <a data-apercu="Ma preuve" href="{% url 'evaluation:prerequis_justificatif' pi.pk %}">{% icon "file" size=12 %} preuve</a>{% endif %}</small>
+      {% else %}
+        {% if etape == "refuse" %}<p class="prq-motif">{% icon "alert" size=13 %} {{ pi.motif_refus }}</p>{% endif %}
+        <form method="post" enctype="multipart/form-data" class="prq-form">{% csrf_token %}
+          <input type="hidden" name="inscription" value="{{ i.pk }}"><input type="hidden" name="prerequis" value="{{ p.pk }}">
+          <input type="text" name="commentaire" maxlength="300" placeholder="Précision (optionnel) : version, identifiant…" aria-label="Précision sur {{ p.libelle }}" value="{{ pi.commentaire|default:'' }}">
+          <label class="btn btn-sm btn-secondary prq-fichier" title="{% if p.justificatif %}Preuve demandée{% else %}Joindre une preuve (optionnel){% endif %}">
+            {% icon "camera" size=14 %}<span data-nom-fichier>{% if p.justificatif %}Preuve{% else %}Preuve{% endif %}</span>
+            <input type="file" name="justificatif" accept="image/*,.pdf" {% if p.justificatif and not pi.justificatif %}required{% endif %}></label>
+          <button class="btn btn-sm" type="submit">{% icon "check" size=14 %} C'est fait</button>
+        </form>
+      {% endif %}
+    </li>
+    {% endwith %}{% endfor %}
+  </ul>
+</section>
+{% endwith %}{% empty %}
+<div class="card empty"><span class="ico-tile done">{% icon "check-check" %}</span><strong>Aucun prérequis</strong>Tes formations n'en demandent pas, ou tu n'as pas encore d'inscription.</div>
+{% endfor %}
+<script>
+document.querySelectorAll(".prq-fichier input").forEach(function (f) {
+  f.addEventListener("change", function () {
+    var n = f.files[0] && f.files[0].name; if (n) f.closest("label").querySelector("[data-nom-fichier]").textContent = n.length > 18 ? n.slice(0, 16) + "…" : n;
+  });
+});
+</script>
+{% endblock %}

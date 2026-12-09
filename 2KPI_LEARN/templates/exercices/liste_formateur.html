@@ -7,10 +7,14 @@
   <div>
     <span class="eyebrow">{% icon "briefcase" size=14 %} Espace formateur</span>
     <h1>Exercices</h1>
-    <p class="muted">Compose des exercices sur tes modules (questions, barème, correction), puis donne-les à une promotion avec une date limite. Les apprenants voient leur résultat et la correction après cette date.</p>
+    {% include "partials/session_contexte.html" %}
   </div>
+  <span class="info-bulle" tabindex="0" data-info="Compose un exercice (questions, barème, correction), puis donne-le à la session avec une date limite. Les apprenants voient leur résultat et la correction après cette date.">{% icon "info" size=16 %}</span>
 </div>
 
+{% if not promo %}
+<div class="card empty"><span class="ico-tile">{% icon "graduation-cap" %}</span><strong>Aucune session</strong>Les exercices se rattachent aux modules d'une session.</div>
+{% else %}
 <details class="card panel" {% if ouvrir_formulaire or not exercices %}open{% endif %}>
   <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "plus" size=18 %} Nouvel exercice</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
   <form method="post" class="stack-sm">{% csrf_token %}
@@ -19,22 +23,37 @@
   </form>
 </details>
 
-<div class="table-wrap">
-<table class="tbl">
-  <thead><tr><th>Exercice</th><th class="num">Questions</th><th class="num">Barème</th><th>Promotions</th><th></th></tr></thead>
-  <tbody>
-  {% for ex in exercices %}
-    <tr>
-      <td><a href="{% url 'exercices:exercice' ex.pk %}"><strong>{{ ex.titre }}</strong></a><br><small class="muted">{{ ex.module.formation.titre }} · {{ ex.module.code }}{% if ex.seance %} · séance n° {{ ex.seance.ordre }}{% endif %}</small></td>
-      <td class="num">{{ ex.questions.all|length }}</td>
-      <td class="num">{{ ex.bareme|floatformat:"-2" }} pts</td>
-      <td>{% for p in ex.planifications.all %}<span class="pill {% if p.termine %}pill-promo-cloturee{% elif p.ouvert %}pill-promo-en_cours{% else %}pill-promo-planifiee{% endif %}">{{ p.promotion.nom }} · {{ p.date_limite|date:"d/m H:i" }}</span> {% empty %}<span class="muted">Non planifié</span>{% endfor %}</td>
-      <td><a class="btn btn-sm btn-secondary" href="{% url 'exercices:exercice' ex.pk %}">{% icon "sliders" size=14 %} Ouvrir</a></td>
-    </tr>
-  {% empty %}
-    <tr><td colspan="5"><div class="empty"><span class="ico-tile">{% icon "pencil" %}</span><strong>Aucun exercice pour l'instant</strong>Crée le premier avec le formulaire ci-dessus.</div></td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div data-liste="exercices">
+  {% include "partials/barre_liste.html" with filtres="module:Module,seance:Séance,etat:État" placeholder="Titre d'exercice…" total=exercices|length %}
+  <div class="card table-wrap">
+  <table class="tbl">
+    <thead><tr><th>Exercice</th><th>Séance</th><th class="num">Questions</th><th class="num">Barème</th><th>Dans la session</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+    {% for ex in exercices %}
+      {% with p=ex.planif %}
+      <tr data-item data-f-module="{{ ex.module.code }} · {{ ex.module.titre }}" data-f-seance="{% if ex.seance %}Séance {{ ex.seance.ordre }}{% else %}Tout le module{% endif %}"
+          data-f-etat="{% if not p %}Non planifié{% elif p.termine %}Terminé{% elif p.ouvert %}Ouvert{% else %}À venir{% endif %}">
+        <td><div class="cellule-titre"><span class="ico-tile">{% icon "pencil" size=16 %}</span>
+          <div><a href="{% url 'exercices:exercice' ex.pk %}"><strong>{{ ex.titre }}</strong></a><small class="muted"><span class="pill">{{ ex.module.code }}</span></small></div></div></td>
+        <td>{% if ex.seance %}<span title="{{ ex.seance.titre }}">n° {{ ex.seance.ordre }}{% if ex.evenement %} · {{ ex.evenement.date_debut|date:"d/m" }}{% endif %}</span>{% else %}<span class="muted" title="Tout le module">{% icon "layers" size=13 %}</span>{% endif %}</td>
+        <td class="num">{{ ex.questions.all|length }}</td>
+        <td class="num">{{ ex.bareme|floatformat:"-2" }} pts</td>
+        <td>{% if not p %}<span class="voyant" title="Pas encore donné à cette session">Non planifié</span>
+          {% elif p.termine %}<span class="voyant voyant-ok" title="Date limite passée">{% icon "check" size=12 %} {{ p.date_limite|date:"d/m H:i" }}</span>
+          {% elif p.ouvert %}<span class="voyant voyant-warn" title="Ouvert jusqu'au {{ p.date_limite|date:'d/m H:i' }}">{% icon "clock" size=12 %} {{ p.date_limite|date:"d/m H:i" }}</span>
+          {% else %}<span class="voyant" title="Ouverture le {{ p.ouverture|date:'d/m H:i' }}">{% icon "calendar" size=12 %} {{ p.ouverture|date:"d/m" }}</span>{% endif %}</td>
+        <td><div class="actions-icones">
+          {% if p %}<a class="btn btn-sm" href="{% url 'exercices:suivi' p.pk %}" title="Suivi des copies">{% icon "clipboard-check" size=14 %}<span class="sr-only">Suivi</span></a>{% endif %}
+          <a class="btn btn-sm btn-secondary" href="{% url 'exercices:exercice' ex.pk %}" title="{% if p %}Paramétrer{% else %}Paramétrer et planifier{% endif %}">{% icon "sliders" size=14 %}<span class="sr-only">Ouvrir</span></a></div></td>
+      </tr>
+      {% endwith %}
+    {% empty %}
+      <tr><td colspan="6"><div class="empty"><span class="ico-tile">{% icon "pencil" %}</span><strong>Aucun exercice dans cette session</strong>Crée le premier avec le formulaire ci-dessus.</div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun résultat pour ces filtres.</p>
+  </div>
 </div>
+{% endif %}
 {% endblock %}

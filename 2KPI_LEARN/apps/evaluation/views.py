@@ -4,7 +4,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max, Q
 from django.contrib.auth.decorators import login_required
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from apps.agenda.models import Notification
@@ -14,6 +14,7 @@ from apps.core.permissions import (ADMIN, APPRENANT, formateur_requis, intervent
 from .models import Inscription, Livrable, Quiz, TentativeQuiz
 from apps.formation.acces import acces_module
 from .grading import corriger
+from . import grille
 from .utils import inscription_courante
 
 
@@ -87,7 +88,6 @@ def quiz_resultats(request, quiz_id):
 @formateur_requis
 def livrables(request):
     """Livrables rendus des promotions pilotées : à corriger / corrigés."""
-    promos = promotions_visibles(request.user)
     qs = (Livrable.objects.filter(q_interventions(request.user, promotion="inscription__promotion"), rendu=True)
           .select_related("inscription__apprenant", "inscription__promotion", "seance__module")
           .order_by("seance__module__ordre", "seance__ordre", "inscription__apprenant__last_name"))
@@ -114,16 +114,16 @@ def livrables(request):
         return redirect(f"{request.path}?{request.GET.urlencode()}")
 
     filtre = request.GET.get("statut", "a_corriger")
-    promo_id = request.GET.get("promotion", "")
-    if promo_id.isdigit():
-        qs = qs.filter(inscription__promotion_id=promo_id)
+    from apps.core.session_travail import session_travail
+    promo = session_travail(request)  # toujours rattachés à une session (sélecteur de l'en-tête)
+    qs = qs.filter(inscription__promotion=promo)
     nb_a_corriger = qs.filter(note_sur_20__isnull=True).count()
     if filtre == "a_corriger":
         qs = qs.filter(note_sur_20__isnull=True)
     elif filtre == "corriges":
         qs = qs.filter(note_sur_20__isnull=False)
     return render(request, "evaluation/livrables.html", {
-        "livrables": qs, "filtre": filtre, "promotions": promos, "promo_id": promo_id,
+        "livrables": qs, "filtre": filtre, "promo": promo,
         "nb_a_corriger": nb_a_corriger,
     })
 
@@ -140,10 +140,8 @@ def livrable_fichier(request, pk):
         raise PermissionDenied
     if not l.fichier:
         raise Http404
-    try:
-        return FileResponse(l.fichier.open("rb"), as_attachment=True, filename=l.fichier.name.rsplit("/", 1)[-1])
-    except FileNotFoundError:
-        raise Http404
+    from apps.core.fichiers import servir
+    return servir(request, l.fichier, l.fichier.name.rsplit("/", 1)[-1])
 
 
 # ---------- Auto-évaluation sur les objectifs des séances ----------
@@ -324,3 +322,55 @@ def verifier_attestation(request, code):
     return render(request, "evaluation/verifier_attestation.html", {
         "code": code, "inscription": insc, "valide": bool(insc) and attestation.est_valide(insc),
         "debut": debut, "fin": fin}, status=200 if insc else 404)
+
+
+# ---------- Prérequis déclarés par les apprenants : vérification ----------
+
+def _declarations_visibles(user):
+    from apps.core.permissions import ADMIN, promotions_visibles
+    from .models import PrerequisInscription
+    qs = (PrerequisInscription.objects.filter(declare_le__isnull=False)
+          .select_related("inscription__apprenant", "inscription__promotion", "prerequis", "verifie_par"))
+    if role_de(user) != ADMIN:
+        qs = qs.filter(inscription__promotion__in=promotions_visibles(user))
+    return qs
+
+
+def declarations_en_attente(user):
+    """Déclarations pas encore vérifiées (badge du menu, tâches)."""
+    from django.db.models import F, Q
+    return (_declarations_visibles(user).exclude(statut="ok")
+            .filter(Q(verifie_le__isnull=True) | Q(verifie_le__lt=F("declare_le"))))
+
+
+@formateur_requis
+def prerequis_a_verifier(request):
+    """Formateurs de la session et administration : valider ou renvoyer les prérequis déclarés."""
+    if request.method == "POST":
+        pi = get_object_or_404(declarations_en_attente(request.user), pk=request.POST.get("declaration"))
+        valide = request.POST.get("decision") == "valider"
+        nom = pi.inscription.apprenant.get_full_name() or pi.inscription.apprenant.username
+        confirmee = grille.verifier(pi, request.user, valide, (request.POST.get("motif") or "").strip())
+        messages.success(request, f"{nom} · « {pi.prerequis.libelle} » : " + ("validé" if valide else "renvoyé à l'apprenant")
+                         + (" - inscription confirmée." if confirmee else "."))
+        return redirect(request.get_full_path())
+    vue = request.GET.get("vue", "attente")
+    qs = declarations_en_attente(request.user) if vue == "attente" else \
+        _declarations_visibles(request.user).filter(verifie_le__isnull=False).order_by("-verifie_le")[:200]
+    if vue == "attente":
+        qs = qs.order_by("declare_le")
+    return render(request, "evaluation/prerequis_a_verifier.html", {
+        "declarations": list(qs), "vue": vue, "nb_attente": declarations_en_attente(request.user).count()})
+
+
+@login_required
+def prerequis_justificatif(request, pk):
+    """Preuve jointe à une déclaration : l'apprenant lui-même ou qui peut la vérifier."""
+    from apps.core.fichiers import servir
+    from .models import PrerequisInscription
+    pi = get_object_or_404(PrerequisInscription.objects.select_related("inscription"), pk=pk)
+    if pi.inscription.apprenant_id != request.user.pk and not grille.peut_verifier(request.user, pi.inscription):
+        raise PermissionDenied
+    if not pi.justificatif:
+        raise Http404
+    return servir(request, pi.justificatif, pi.justificatif.name.rsplit("/", 1)[-1])

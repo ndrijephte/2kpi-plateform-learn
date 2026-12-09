@@ -23,7 +23,7 @@
       <td><strong>{{ i.apprenant.get_full_name|default:i.apprenant.username }}</strong></td>
       <td>{% if c %}Enregistrée le {{ c.enregistree_le|date:"d/m H:i" }}{% else %}<span class="muted">Aucune réponse</span>{% endif %}</td>
       <td class="num">{% if r %}{{ r.points|floatformat:"-2" }} / {{ r.bareme|floatformat:"-2" }}{% else %}-{% endif %}</td>
-      <td class="num">{% if r and r.complet and planif.termine %}<strong>{{ r.note_sur_20 }}</strong>{% elif r and not r.complet %}<span class="pill pill-warn">{{ r.a_corriger }} à corriger</span>{% else %}-{% endif %}</td>
+      <td class="num">{% if r and r.complet and planif.termine %}<strong>{{ r.note_sur_20 }}</strong>{% elif r and not r.complet %}<span class="voyant voyant-warn">{{ r.a_corriger }} à corriger</span>{% else %}-{% endif %}</td>
       <td>{% if c %}<a class="btn btn-sm {% if r and not r.complet and planif.termine %}btn-navy{% else %}btn-secondary{% endif %}" href="{% url 'exercices:corriger' c.pk %}">{% if planif.termine and r and not r.complet %}Corriger{% else %}Voir{% endif %}</a>{% endif %}</td>
     </tr>
   {% endwith %}{% empty %}

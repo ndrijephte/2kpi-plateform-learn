@@ -11,4 +11,5 @@ urlpatterns = [
     path("candidatures/", views.candidatures, name="candidatures"),
     path("mes-sessions/", views.mes_sessions, name="mes_sessions"),
     path("mes-sessions/choisir/", views.choisir_session, name="choisir_session"),
+    path("mes-prerequis/", views.mes_prerequis, name="mes_prerequis"),
 ]

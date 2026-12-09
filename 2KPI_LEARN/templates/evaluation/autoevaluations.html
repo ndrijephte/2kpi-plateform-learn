@@ -35,8 +35,8 @@
     <h2 class="section-title"><span class="pill">{{ s.module.code }}</span> <a href="{% url 'formation:seance' s.pk %}">{{ s.theme|default:"Séance" }}</a></h2>
     <span class="actions">
       <span class="pill" title="Apprenants ayant répondu à au moins un objectif">{{ bloc.repondants }}/{{ synthese.nb_inscrits }} répondant{{ bloc.repondants|pluralize }}</span>
-      {% if bloc.aides %}<span class="pill pill-ko">{% icon "bell" size=12 %} {{ bloc.aides }} demande{{ bloc.aides|pluralize }} d'aide</span>{% endif %}
-      {% if bloc.alerte %}<span class="pill pill-warn" title="Moins de la moitié des répondants se disent autonomes sur au moins un objectif">À reprendre</span>{% endif %}
+      {% if bloc.aides %}<span class="voyant voyant-ko">{% icon "bell" size=12 %} {{ bloc.aides }} demande{{ bloc.aides|pluralize }} d'aide</span>{% endif %}
+      {% if bloc.alerte %}<span class="voyant voyant-warn" title="Moins de la moitié des répondants se disent autonomes sur au moins un objectif">À reprendre</span>{% endif %}
     </span>
   </div>
   {% for o in bloc.objectifs %}

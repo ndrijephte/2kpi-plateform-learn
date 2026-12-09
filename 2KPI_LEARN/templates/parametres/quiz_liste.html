@@ -5,12 +5,14 @@
 {% block content %}
 {% include "parametres/_tete.html" with titre_page="Quiz" sous_titre="Tests auto-corrigés rattachés aux modules : questions, réponses et import GIFT." %}
 <div class="grid-2">
-  <div class="table-wrap">
+  <div data-liste="quiz">
+  {% include "partials/barre_liste.html" with filtres="formation:Formation,module:Module" placeholder="Quiz…" total=quiz_liste|length %}
+  <div class="card table-wrap">
     <table class="tbl">
       <thead><tr><th>Quiz</th><th>Module</th><th class="num">Questions</th><th class="num">Tentatives</th><th></th></tr></thead>
       <tbody>
       {% for q in quiz_liste %}
-        <tr>
+        <tr data-item data-f-formation="{{ q.module.formation.titre }}" data-f-module="{{ q.module.code }}">
           <td><a href="{% url 'core:quiz' q.pk %}"><strong>{{ q.titre }}</strong></a><br><small class="muted">Barème /{{ q.bareme }}</small></td>
           <td><span class="pill">{{ q.module.code }}</span><br><small class="muted">{{ q.module.formation.titre }}</small></td>
           <td class="num">{{ q.nb_questions }}</td><td class="num">{{ q.nb_tentatives }}</td>
@@ -20,6 +22,8 @@
       {% empty %}<tr><td colspan="5"><div class="empty"><span class="ico-tile">{% icon "quiz" %}</span><strong>Aucun quiz</strong>Crée le premier avec le formulaire.</div></td></tr>{% endfor %}
       </tbody>
     </table>
+    <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun quiz pour ces filtres.</p>
+  </div>
   </div>
   <div class="card">
     <h2 class="section-title">{% icon "plus" size=18 %} Nouveau quiz</h2>

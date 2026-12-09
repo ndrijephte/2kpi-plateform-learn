@@ -30,7 +30,7 @@
       <div class="card diagnostic{% if not diagnostic.ok %} diagnostic-ko{% endif %}" id="acces">
         <div class="card-head">
           <h2 class="section-title">{% icon "shield" size=18 %} Accès aux cours</h2>
-          {% if diagnostic.ok %}<span class="pill pill-ok">{% icon "check" size=12 %} Accès ouvert</span>{% else %}<span class="pill pill-warn">{% icon "lock" size=12 %} Bloqué</span>{% endif %}
+          {% if diagnostic.ok %}<span class="voyant voyant-ok">Accès ouvert</span>{% else %}<span class="voyant voyant-warn">{% icon "lock" size=12 %} Bloqué</span>{% endif %}
         </div>
         <ol class="diagnostic-etapes">
           {% for ok, libelle, detail in diagnostic.etapes %}

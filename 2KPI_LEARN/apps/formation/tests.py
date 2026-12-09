@@ -1,3 +1,5 @@
+import datetime as dt
+from django.utils import timezone
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
@@ -249,3 +251,56 @@ class RessourcesParSessionTests(BaseTest):
         self.assertNotContains(r, "Promo B")
         self.assertContains(r, 'data-modules="*"')
         self.assertContains(r, 'id="types-ressource"')  # tables de la détection automatique
+
+
+class ApercuEtSessionTests(BaseTest):
+    """Visionneuse PDF intégrée ; listes rattachées à la session de travail."""
+
+    def test_apercu_pdf_en_ligne_meme_origine(self):
+        from apps.formation.models import Ressource
+        s = self.m1.seances.first()
+        r = Ressource.objects.create(seance=s, titre="Cours", type="pdf",
+                                     fichier=SimpleUploadedFile("cours.pdf", b"%PDF-1.4 test"))
+        c = self.client_de(self.app_a)
+        url = reverse("formation:ressource_fichier", args=[r.pk])
+        rep = c.get(url + "?apercu=1")
+        self.assertEqual(rep["Content-Type"], "application/pdf")
+        self.assertTrue(rep["Content-Disposition"].startswith("inline"))
+        self.assertEqual(rep["X-Frame-Options"], "SAMEORIGIN")
+        self.assertTrue(c.get(url)["Content-Disposition"].startswith("attachment"))
+        self.assertContains(c.get(reverse("formation:seance", args=[s.pk])), "data-apercu")
+
+    def test_apercu_refuse_pour_les_autres_formats(self):
+        from apps.formation.models import Ressource
+        r = Ressource.objects.create(seance=self.m1.seances.first(), titre="Script", type="code",
+                                     fichier=SimpleUploadedFile("a.py", b"print(1)"))
+        rep = self.client_de(self.app_a).get(reverse("formation:ressource_fichier", args=[r.pk]) + "?apercu=1")
+        self.assertTrue(rep["Content-Disposition"].startswith("attachment"))
+
+    def test_listes_suivent_la_session_choisie(self):
+        from apps.agenda.models import Promotion
+        from apps.exercices.models import Exercice, Planification
+        from apps.formation.models import Formation, Module, Ressource
+        autre = Formation.objects.create(titre="WebSIG", slug="websig")
+        mw = Module.objects.create(formation=autre, code="W1", titre="Leaflet", ordre=1)
+        promo_w = Promotion.objects.create(formation=autre, nom="Promo WebSIG", date_debut=self.promo_a.date_debut)
+        Ressource.objects.create(module=mw, titre="Tuto Leaflet", type="lien", url="https://exemple.org")
+        Ressource.objects.create(module=self.m1, titre="Support M1", type="lien", url="https://exemple.org")
+        ex = Exercice.objects.create(module=self.m1, titre="Exo M1")
+        Planification.objects.create(exercice=ex, promotion=self.promo_a, ouverture=timezone.now(),
+                                     date_limite=timezone.now() + dt.timedelta(days=2))
+        c = self.client_de(self.admin)
+        r = c.get(reverse("formation:ressources") + f"?session={promo_w.pk}")
+        self.assertContains(r, "Tuto Leaflet")
+        self.assertNotContains(r, "Support M1")
+        # mémorisée : la page suivante reste sur la même session
+        self.assertEqual(c.get(reverse("formation:modules")).context["formation"], autre)
+        r = c.get(reverse("exercices:liste") + f"?session={self.promo_a.pk}")
+        self.assertContains(r, "Exo M1")
+        self.assertEqual(r.context["exercices"][0].planif.promotion_id, self.promo_a.pk)
+        r = c.get(reverse("exercices:liste") + f"?session={self.promo_b.pk}")
+        self.assertIsNone(r.context["exercices"][0].planif)  # pas planifié dans la session B
+        self.assertContains(r, "Non planifié")
+        # un formateur ne peut pas choisir une session où il n'intervient pas
+        f = self.client_de(self.form_a)
+        self.assertNotContains(f.get(reverse("formation:ressources") + f"?session={promo_w.pk}"), "Tuto Leaflet")

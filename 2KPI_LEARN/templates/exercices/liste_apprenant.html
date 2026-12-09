@@ -18,8 +18,8 @@
         {% elif p.ouvert %}à rendre avant le {{ p.date_limite|date:"d/m à H:i" }}{% if l.copie %} · réponses enregistrées{% endif %}
         {% elif l.resultat %}terminé · résultat disponible
         {% else %}terminé · correction en cours{% endif %}</small></span>
-    {% if l.resultat %}<span class="pill pill-ok">{{ l.resultat.note_sur_20 }}/20</span>
-    {% elif p.ouvert and not l.copie %}<span class="pill pill-ko">À faire</span>
+    {% if l.resultat %}<span class="voyant voyant-ok">{{ l.resultat.note_sur_20 }}/20</span>
+    {% elif p.ouvert and not l.copie %}<span class="voyant voyant-ko">À faire</span>
     {% elif p.a_venir %}<span class="pill">À venir</span>{% endif %}
     <span class="chev">{% icon "chevron-right" size=18 %}</span></a></li>
   {% endwith %}{% empty %}

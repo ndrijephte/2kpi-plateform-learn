@@ -16,7 +16,7 @@
         <div class="q-tete"><span class="pill">{{ q.get_type_display }}</span>{% if q.categorie %}<small class="muted">{{ q.categorie }}</small>{% endif %}</div>
         <strong>{{ q.intitule|truncatechars:180 }}</strong>
         <div class="q-rep">
-          {% if q.type == "court" or q.type == "num" %}<span class="pill pill-ok">{% icon "check" size=12 %} {{ q.reponse_courte }}</span>
+          {% if q.type == "court" or q.type == "num" %}<span class="voyant voyant-ok">{{ q.reponse_courte }}</span>
           {% else %}{% for c in q.choix.all %}<span class="pill {% if c.correct and q.type != 'appariement' %}pill-ok{% endif %}">{% if c.correct and q.type != 'appariement' %}{% icon "check" size=12 %} {% endif %}{{ c.texte|truncatechars:60 }}</span>{% endfor %}{% endif %}
         </div>
       </div>

@@ -256,6 +256,29 @@ class PrerequisInscription(models.Model):
     prerequis = models.ForeignKey(PrerequisFormation, on_delete=models.CASCADE, related_name="etats")
     statut = models.CharField(max_length=10, choices=Statut.choices, default=Statut.A_FAIRE)
     modifie_le = models.DateTimeField(auto_now=True)
+    # Déclaration par l'apprenant, puis vérification par un formateur de la session ou l'administration
+    declare_le = models.DateTimeField("Déclaré le", null=True, blank=True)
+    commentaire = models.CharField("Précision de l'apprenant", max_length=300, blank=True)
+    justificatif = models.FileField(upload_to="prerequis/%Y/%m/", storage=stockage_prive, max_length=255,
+                                    blank=True, null=True)
+    verifie_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+")
+    verifie_le = models.DateTimeField("Vérifié le", null=True, blank=True)
+    motif_refus = models.CharField("Motif du refus", max_length=300, blank=True)
+
+    ETAPES = {"valide": ("Validé", "ok"), "attente": ("En vérification", "warn"),
+              "refuse": ("À reprendre", "ko"), "a_faire": ("À déclarer", "")}
+
+    @property
+    def etape(self):
+        """valide | attente (déclaré, pas encore vérifié) | refuse | a_faire."""
+        if self.statut == self.Statut.OK:
+            return "valide"
+        if self.declare_le and (self.verifie_le is None or self.verifie_le < self.declare_le):
+            return "attente"
+        if self.motif_refus:
+            return "refuse"
+        return "a_faire"
 
     class Meta:
         verbose_name = "Prérequis d'un apprenant"

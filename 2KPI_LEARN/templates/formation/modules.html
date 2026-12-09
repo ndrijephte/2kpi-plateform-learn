@@ -7,54 +7,40 @@
   <div>
     <span class="eyebrow">{% icon "graduation-cap" size=14 %} {% if est_apprenant %}Mon cours{% else %}Contenu pédagogique · consultation{% endif %}</span>
     <h1>{{ formation.titre|default:"Formation" }}</h1>
-    {% if formation.description %}<p class="muted">{{ formation.description }}</p>{% endif %}
+    {% include "partials/session_contexte.html" %}
   </div>
-  {% if formations %}
-  <form method="get" class="form-inline" aria-label="Changer de formation">
-    <div class="field"><label for="f-formation">Formation</label>
-      <select id="f-formation" name="formation" onchange="this.form.submit()">
-        {% for f in formations %}<option value="{{ f.pk }}" {% if f.pk == formation.pk %}selected{% endif %}>{{ f.titre }}</option>{% endfor %}
-      </select></div>
-    <noscript><button class="btn btn-secondary btn-sm" type="submit">Afficher</button></noscript>
-  </form>
-  {% endif %}
+  {% if formation.description %}<span class="info-bulle" tabindex="0" data-info="{{ formation.description|truncatechars:260 }}">{% icon "info" size=16 %}</span>{% endif %}
 </div>
 
 {% if modules %}
-<div class="module-grid">
-  {% for item in modules %}{% with m=item.module %}
-  {% if item.acces and not item.acces.ouvert %}
-  <div class="module-card verrouille" aria-disabled="true">
-    <div class="card-head" style="margin:0"><span class="code">{{ m.code }}</span><span class="pill pill-ko">{% icon "lock" size=12 %} Verrouillé</span></div>
-    <h3>{{ m.titre }}</h3>
-    <p class="muted"><small>{% icon "info" size=12 %} {{ item.acces.motif }}</small></p>
+<div data-liste="modules" data-vue-defaut="cartes">
+  {% include "partials/barre_liste.html" with filtres="etat:État" placeholder="Module…" total=modules|length %}
+  <div class="card table-wrap">
+  <table class="tbl tbl-modules">
+    <thead><tr><th>Module</th><th>Dates</th><th>Séances</th><th>Contenu</th><th>{% if inscription %}Progression{% else %}Accès{% endif %}</th><th><span class="sr-only">Ouvrir</span></th></tr></thead>
+    <tbody>
+    {% for item in modules %}{% with m=item.module ouvert=item.acces.ouvert|default_if_none:True %}
+      <tr data-item data-f-etat="{% if item.acces and not item.acces.ouvert %}Verrouillé{% elif item.pct == 100 %}Terminé{% elif item.faits %}En cours{% else %}Ouvert{% endif %}">
+        <td><div class="cellule-titre"><span class="code">{{ m.code }}</span>
+          <div>{% if item.acces and not item.acces.ouvert %}<strong>{{ m.titre }}</strong>{% else %}<a href="{% url 'formation:module_detail' m.code %}?formation={{ m.formation_id }}"><strong>{{ m.titre }}</strong></a>{% endif %}</div></div></td>
+        <td>{% if item.debut %}<small>{% icon "calendar-days" size=13 %} {{ item.debut|date:"d/m" }}{% if item.fin and item.fin|date:"dmY" != item.debut|date:"dmY" %} → {{ item.fin|date:"d/m" }}{% endif %}</small>{% else %}<small class="muted">—</small>{% endif %}</td>
+        <td><small title="Séances réalisées / prévues">{% icon "calendar" size=13 %} {% if item.debut %}{{ item.realisees }}/{% endif %}{{ item.nb_seances }}</small></td>
+        <td><span class="meta-icones"><span title="Compétences">{% icon "target" size=13 %} {{ item.nb_competences }}</span>
+          {% if item.quiz %}<span title="Quiz{% if item.score is not None %} : meilleur score{% endif %}">{% icon "quiz" size=13 %}{% if item.score is not None %} {{ item.score|floatformat:1 }}/20{% endif %}</span>{% endif %}</span></td>
+        <td>{% if item.acces and not item.acces.ouvert %}<span class="voyant voyant-ko" tabindex="0" data-info="{{ item.acces.motif }}">{% icon "lock" size=12 %} Verrouillé</span>
+          {% elif inscription %}<div class="mini-progression" title="{{ item.faits }}/{{ item.nb_seances }} livrables"><div class="progress"><span style="width:{{ item.pct }}%"></span></div><small>{{ item.pct }} %</small></div>
+          {% else %}<span class="voyant voyant-ok">Ouvert</span>{% endif %}</td>
+        <td>{% if not item.acces or item.acces.ouvert %}<a class="btn btn-sm btn-secondary" href="{% url 'formation:module_detail' m.code %}?formation={{ m.formation_id }}" title="Ouvrir le module">{% icon "arrow-right" size=14 %}<span class="sr-only">Ouvrir</span></a>{% endif %}</td>
+      </tr>
+    {% endwith %}{% endfor %}
+    </tbody>
+  </table>
+  <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun module pour ces filtres.</p>
   </div>
-  {% else %}
-  <a class="module-card" href="{% url 'formation:module_detail' m.code %}?formation={{ m.formation_id }}">
-    <div class="card-head" style="margin:0">
-      <span class="code">{{ m.code }}</span>
-      {% if item.pct == 100 %}<span class="pill pill-ok">{% icon "check" size=12 stroke=2.5 %} Terminé</span>
-      {% elif item.faits %}<span class="pill pill-warn">En cours</span>{% endif %}
-    </div>
-    <h3>{{ m.titre }}</h3>
-    <div class="meta">
-      <span>{% icon "calendar" size=14 %} {{ item.nb_seances }} séances</span>
-      <span>{% icon "target" size=14 %} {{ item.nb_competences }} compétences</span>
-      {% if item.quiz %}<span>{% icon "quiz" size=14 %} {% if item.score is not None %}Quiz {{ item.score|floatformat:1 }}/20{% else %}Quiz{% endif %}</span>{% endif %}
-    </div>
-    {% if inscription %}
-    <div>
-      <div class="progress-label"><span>{{ item.faits }}/{{ item.nb_seances }} livrables</span><span>{{ item.pct }} %</span></div>
-      <div class="progress"><span style="width:{{ item.pct }}%"></span></div>
-    </div>
-    {% endif %}
-  </a>
-  {% endif %}
-  {% endwith %}{% endfor %}
 </div>
 {% else %}
 {% if not formation %}
-<div class="card empty"><span class="ico-tile">{% icon "lock" %}</span><strong>Aucune formation accessible</strong>{% if est_apprenant %}Tes cours apparaîtront ici dès que l'administration aura validé ton inscription à une promotion.{% else %}L'administration ne t'a encore affecté à aucune promotion.{% endif %}</div>
+<div class="card empty"><span class="ico-tile">{% icon "lock" %}</span><strong>Aucune formation accessible</strong>{% if est_apprenant %}Tes cours apparaîtront ici dès que l'administration aura validé ton inscription à une session.{% else %}L'administration ne t'a encore affecté à aucune session.{% endif %}</div>
 {% else %}
 <div class="card empty"><span class="ico-tile">{% icon "book-open" %}</span><strong>Contenu à venir</strong>Les modules seront publiés prochainement.</div>
 {% endif %}

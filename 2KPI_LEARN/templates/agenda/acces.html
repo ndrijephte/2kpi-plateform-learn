@@ -23,14 +23,14 @@
 </form>{% else %}<p class="card muted">{% icon "info" size=14 %} Ouverture automatique selon le calendrier : <strong>{{ promotion.ouverture_auto|yesno:"activée,désactivée" }}</strong> (réglée par l'administration).</p>{% endif %}
 
 <div class="table-wrap">
-<table class="tbl">
+<table class="tbl tbl-mobile-cartes">
   <thead><tr><th>Module</th><th>Accès apprenants</th>{% if peut_decider %}<th>Décision</th>{% endif %}</tr></thead>
   <tbody>
   {% for l in lignes %}{% with m=l.module a=l.acces %}
     <tr>
       <td><span class="pill">{{ m.code }}</span> <strong>{{ m.titre }}</strong></td>
-      <td>{% if a.ouvert %}<span class="pill pill-ok">{% icon "lock-open" size=12 %} Ouvert</span>
-          {% else %}<span class="pill pill-ko">{% icon "lock" size=12 %} Fermé</span>{% endif %}
+      <td>{% if a.ouvert %}<span class="voyant voyant-ok">{% icon "lock-open" size=12 %} Ouvert</span>
+          {% else %}<span class="voyant voyant-ko">{% icon "lock" size=12 %} Fermé</span>{% endif %}
           {% if l.decision == "auto" %}<br><small class="muted">{% if a.date %}{% if a.ouvert %}Ouvert depuis le {{ a.date|date:"d/m/Y" }}{% else %}Ouverture prévue le {{ a.date|date:"d/m/Y" }}{% endif %}{% elif promotion.ouverture_auto %}Aucune séance datée : génère le calendrier{% else %}Ouverture manuelle requise{% endif %}</small>{% endif %}</td>
       {% if peut_decider %}<td>
         <form method="post" class="inline-form">{% csrf_token %}

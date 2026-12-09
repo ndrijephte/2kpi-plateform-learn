@@ -13,7 +13,7 @@
 </div>
 <form method="post">{% csrf_token %}
   <div class="table-wrap">
-  <table class="tbl">
+  <table class="tbl tbl-mobile-cartes">
     <thead><tr><th>Apprenant</th><th>Statut</th></tr></thead>
     <tbody>
     {% for l in lignes %}{% with i=l.inscription %}

@@ -42,6 +42,12 @@ def taches_admin(user):
     if n:
         taches.append(Tache("inbox", f"{_p(n, 'demande')} d'inscription à traiter", "Site vitrine, création de compte, « Mes sessions »",
                             reverse("comptes:candidatures") + "?etape=demandes"))
+    from apps.evaluation.views import declarations_en_attente
+    n_prq = declarations_en_attente(user).count()
+    if n_prq:
+        taches.append(Tache("list-checks", f"{_p(n_prq, 'prérequis', 'prérequis')} déclaré{'s' if n_prq > 1 else ''} à vérifier",
+                            "Les apprenants attendent ta validation", reverse("evaluation:prerequis_a_verifier"),
+                            urgent=n_prq >= 5))
 
     for promo in actives:
         pilotage = reverse("agenda:pilotage", args=[promo.pk])
@@ -96,6 +102,12 @@ def taches_admin(user):
 
 def taches_formateur(user):
     taches = []
+    from apps.evaluation.views import declarations_en_attente
+    n_prq = declarations_en_attente(user).count()
+    if n_prq:
+        taches.append(Tache("list-checks", f"{_p(n_prq, 'prérequis', 'prérequis')} déclaré{'s' if n_prq > 1 else ''} à vérifier",
+                            "Les apprenants attendent ta validation", reverse("evaluation:prerequis_a_verifier"),
+                            urgent=n_prq >= 5))
     promos = promotions_visibles(user).filter(active=True)
     a_pointer = list(seances_a_pointer(Evenement.objects.filter(q_interventions(user), promotion__in=promos))
                      .select_related("promotion").order_by("date_debut"))
@@ -151,6 +163,12 @@ def taches_formateur(user):
 def taches_apprenant(user, inscription):
     from apps.evaluation import attestation, grille
     taches = []
+    from apps.evaluation.prerequis_apprenant import a_declarer
+    n_prq = a_declarer(user)
+    if n_prq:
+        taches.append(Tache("list-checks", f"{_p(n_prq, 'prérequis', 'prérequis')} à déclarer",
+                            "Indique ce que tu as déjà : ton formateur le valide", reverse("comptes:mes_prerequis"),
+                            urgent=True))
     if inscription is None:
         return taches
     if attestation.est_valide(inscription):

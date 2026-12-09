@@ -116,13 +116,14 @@
 <section class="panneau" id="prerequis" role="tabpanel" aria-labelledby="o-prerequis">
   <h2 class="panneau-titre section-title">{% icon "list-checks" size=18 %} Prérequis</h2>
   <div class="card">
-    <p class="muted"><small>Ce que l'apprenant doit avoir avant ou pendant la formation (compte, logiciel, matériel). Un prérequis <strong>obligatoire</strong> doit être « OK » pour confirmer l'inscription.</small></p>
+    <p class="aide-etape">{% icon "user-check" size=14 %} L'apprenant déclare chaque prérequis, un formateur ou l'administration le valide.
+      <span class="info-bulle" tabindex="0" data-info="Obligatoire : doit être validé pour confirmer l'inscription. Preuve : l'apprenant joint une capture ou un document. « Comment le remplir » s'affiche à côté du prérequis.">{% icon "info" size=14 %}</span></p>
     <form method="post">{% csrf_token %}<input type="hidden" name="quoi" value="prerequis">
       {{ prerequis_formset.management_form }}{{ prerequis_formset.non_form_errors }}
       <div class="table-scroll"><table class="tbl choix-tbl">
-        <thead><tr><th>Prérequis</th><th class="col-correct">Obligatoire</th><th class="num col-ordre">Ordre</th><th class="num col-ordre">Retirer</th></tr></thead>
+        <thead><tr><th>Prérequis</th><th>Comment le remplir</th><th class="col-correct" title="Obligatoire avant confirmation">{% icon "lock" size=14 %}<span class="sr-only">Obligatoire</span></th><th class="col-correct" title="Preuve demandée">{% icon "camera" size=14 %}<span class="sr-only">Preuve</span></th><th class="num col-ordre">Ordre</th><th class="num col-ordre">Retirer</th></tr></thead>
         <tbody>{% for f in prerequis_formset %}<tr>{{ f.id }}
-          <td>{{ f.libelle }}{{ f.libelle.errors }}</td><td class="col-correct">{{ f.obligatoire }}</td>
+          <td>{{ f.libelle }}{{ f.libelle.errors }}</td><td>{{ f.aide }}</td><td class="col-correct">{{ f.obligatoire }}</td><td class="col-correct">{{ f.justificatif }}</td>
           <td class="num col-ordre">{{ f.ordre }}</td><td class="num">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>{% endfor %}
         </tbody>
       </table></div>

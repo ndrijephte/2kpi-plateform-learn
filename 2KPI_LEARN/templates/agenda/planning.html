@@ -20,7 +20,7 @@
   </div>
 </div>
 <div class="table-wrap">
-<table class="tbl">
+<table class="tbl tbl-mobile-cartes">
   <thead><tr><th>Date</th><th>Séance</th><th>Statut</th><th class="num">Présences</th><th>Actions</th></tr></thead>
   <tbody>
   {% for ev in evenements %}
@@ -28,7 +28,7 @@
       <td><strong>{{ ev.date_debut|date:"D d/m" }}</strong><br><small class="muted">{{ ev.date_debut|time:"H:i" }} · {{ ev.duree_h }} h</small></td>
       <td>{{ ev.libelle }}{% if ev.module_code %}<br><small class="muted">{{ ev.module_code }} · {{ ev.get_mode_display }}</small>{% endif %}
         {% if ev.note %}<br><small class="muted">{% icon "info" size=12 %} {{ ev.note }}</small>{% endif %}</td>
-      <td><span class="pill pill-{{ ev.statut }}">{{ ev.get_statut_display }}</span>{% if ev.a_pointer %}<br><span class="pill pill-ko">{% icon "user-check" size=12 %} Présences à saisir</span>{% endif %}</td>
+      <td><span class="pill pill-{{ ev.statut }}">{{ ev.get_statut_display }}</span>{% if ev.a_pointer %}<br><span class="voyant voyant-ko">{% icon "user-check" size=12 %} Présences à saisir</span>{% endif %}</td>
       <td class="num">{{ ev.nb_presences }}/{{ nb_apprenants }}</td>
       <td>
         <form method="post" action="{% url 'agenda:evenement_action' ev.id %}" class="actions">{% csrf_token %}

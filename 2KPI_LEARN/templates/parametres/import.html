@@ -7,12 +7,12 @@
 
 {% if cible == "exercices" %}
 <p class="lead-import">{% icon "pencil" size=18 %} Exercices de la formation <strong>{{ formation.titre }}</strong>
-  {% if retirer %}<span class="pill pill-warn">Retrait des lignes absentes</span>{% endif %}</p>
+  {% if retirer %}<span class="voyant voyant-warn">Retrait des lignes absentes</span>{% endif %}</p>
 {% elif rapport.titre %}
 <p class="lead-import">
   {% if rapport.creation %}{% icon "plus" size=18 %} Nouvelle formation : <strong>{{ rapport.titre }}</strong>
   {% else %}{% icon "pencil" size=18 %} Mise à jour de la formation <strong>{{ rapport.titre }}</strong>{% endif %}
-  {% if retirer %}<span class="pill pill-warn">Retrait des lignes absentes</span>{% endif %}
+  {% if retirer %}<span class="voyant voyant-warn">Retrait des lignes absentes</span>{% endif %}
 </p>
 {% endif %}
 
@@ -36,10 +36,10 @@
     <thead><tr><th>Rubrique</th><th class="num">Ajouts</th><th class="num">Modifications</th><th class="num">Inchangés</th><th class="num">Retraits</th></tr></thead>
     <tbody>{% for rubrique, b in rapport.bilan.items %}
       <tr><td><strong>{{ rubrique }}</strong></td>
-        <td class="num">{% if b.crees %}<span class="pill pill-ok">+{{ b.crees }}</span>{% else %}0{% endif %}</td>
-        <td class="num">{% if b.modifies %}<span class="pill pill-warn">{{ b.modifies }}</span>{% else %}0{% endif %}</td>
+        <td class="num">{% if b.crees %}<span class="voyant voyant-ok">+{{ b.crees }}</span>{% else %}0{% endif %}</td>
+        <td class="num">{% if b.modifies %}<span class="voyant voyant-warn">{{ b.modifies }}</span>{% else %}0{% endif %}</td>
         <td class="num muted">{{ b.inchanges }}</td>
-        <td class="num">{% if b.retires %}<span class="pill pill-ko">−{{ b.retires }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
+        <td class="num">{% if b.retires %}<span class="voyant voyant-ko">−{{ b.retires }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table></div>
 </div>

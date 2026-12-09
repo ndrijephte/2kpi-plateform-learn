@@ -7,17 +7,19 @@
   <div>
     <span class="eyebrow">{% if peut_gerer %}{% icon "shield" size=14 %} Administration{% else %}{% icon "briefcase" size=14 %} Espace formateur{% endif %}</span>
     <h1>{% if peut_gerer %}Sessions de formation{% else %}Mes sessions{% endif %}</h1>
-    <p class="muted">{% if peut_gerer %}Une session est un groupe d'apprenants qui suit une formation à des dates données. Lance-la, publie-la sur le site, puis suis ses inscriptions et son déroulement.{% else %}Les sessions où l'administration t'a autorisé à intervenir : planning, présences et livrables de tes modules.{% endif %}</p>
-  </div>
+    </div>
+  <span class="info-bulle" tabindex="0" data-info="{% if peut_gerer %}Une session : un groupe d'apprenants, une formation, des dates. Lance-la, publie-la sur le site, puis suis ses admissions et son déroulement.{% else %}Les sessions où l'administration t'a autorisé à intervenir : planning, présences et livrables de tes modules.{% endif %}">{% icon "info" size=16 %}</span>
   {% if peut_gerer %}<a class="btn" href="{% url 'agenda:session_nouvelle' %}">{% icon "plus" size=16 %} Lancer une session</a>{% endif %}
 </div>
 
-<div class="table-wrap">
+<div data-liste="sessions">
+{% include "partials/barre_liste.html" with filtres="etat:État,formation:Formation" placeholder="Session…" total=promotions|length %}
+<div class="card table-wrap">
 <table class="tbl">
   <thead><tr><th>Session</th><th>Début</th><th class="num">Inscrits</th><th>Formateurs</th><th><span class="sr-only">Actions</span></th></tr></thead>
   <tbody>
   {% for p in promotions %}{% with etat=p.etat_session %}
-    <tr>
+    <tr data-item data-f-etat="{{ etat.0 }}" data-f-formation="{{ p.formation.titre }}">
       <td><strong>{{ p.nom }}</strong> <span class="etat-session etat-{{ etat.1 }}">{{ etat.0 }}</span>
         <small class="muted session-sous">{{ p.formation.titre }}{% if p.publiee_vitrine %} · {{ p.places_restantes }}/{{ p.places_total }} place(s) libre(s){% endif %}</small></td>
       <td>{{ p.date_debut|date:"d M Y" }}</td>
@@ -55,8 +57,10 @@
     {% else %}<strong>Aucune session ne t'est encore confiée</strong>L'administration doit t'autoriser à intervenir dans une session.{% endif %}</div></td></tr>{% endfor %}
   </tbody>
 </table>
+<p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucune session pour ces filtres.</p>
 </div>
-{% if peut_gerer %}<p class="muted" style="margin-top:12px">{% icon "info" size=14 %} Les apprenants sont rattachés à une session depuis la page <a href="{% url 'comptes:utilisateurs' %}?role=apprenant">Utilisateurs</a> ou en acceptant leur candidature.</p>{% endif %}
+</div>
+{% if peut_gerer %}<p class="aide-etape" style="margin-top:12px">{% icon "inbox" size=14 %} Les apprenants rejoignent une session par les <a href="{% url 'comptes:candidatures' %}">Admissions</a>.</p>{% endif %}
 <script>
 document.addEventListener("click", function (e) {  // un seul menu « ⋯ » ouvert à la fois
   document.querySelectorAll(".menu-actions[open]").forEach(function (d) { if (!d.contains(e.target)) d.open = false; });

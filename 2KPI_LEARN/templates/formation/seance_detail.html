@@ -33,7 +33,7 @@
           <span class="ico-tile done">{% icon "circle-check" size=18 %}</span>
           <span class="grow"><strong>Livrable déposé</strong>
             <small>{% if livrable.note_sur_20 is not None %}Note : {{ livrable.note_sur_20 }}/20{% else %}En attente de correction{% endif %}</small></span>
-          {% if livrable.fichier %}<a class="btn btn-sm btn-secondary" href="{% url 'evaluation:livrable_fichier' livrable.pk %}">{% icon "download" size=14 %} Mon fichier</a>{% endif %}
+          {% if livrable.fichier %}{% if livrable.fichier|apercu_possible %}<a class="btn btn-sm btn-secondary" data-apercu="Mon livrable" href="{% url 'evaluation:livrable_fichier' livrable.pk %}">{% icon "eye" size=14 %} Mon fichier</a>{% else %}<a class="btn btn-sm btn-secondary" href="{% url 'evaluation:livrable_fichier' livrable.pk %}">{% icon "download" size=14 %} Mon fichier</a>{% endif %}{% endif %}
         </div>
         {% if livrable.observations %}<p class="muted"><em>« {{ livrable.observations }} »</em></p>{% endif %}
       {% endif %}

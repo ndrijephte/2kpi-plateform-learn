@@ -58,3 +58,32 @@ def valider_fichier(fichier):
             f"Type de fichier « .{ext or '?'} » non autorisé. Formats acceptés : {', '.join(p.extensions)}.")
     if fichier.size > p.taille_max_mo * 1024 * 1024:
         raise ValidationError(f"Fichier trop volumineux (max {p.taille_max_mo} Mo).")
+
+
+# ---------- Aperçu dans la page (PDF, images) ----------
+
+APERCU = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+          "gif": "image/gif", "webp": "image/webp"}
+
+
+def apercu_possible(nom):
+    """Le fichier peut-il s'afficher dans la visionneuse intégrée ? (jamais de SVG/HTML : contenu actif)"""
+    return Path(nom or "").suffix.lstrip(".").lower() in APERCU
+
+
+def servir(request, fichier, nom):
+    """Réponse fichier : en ligne (?apercu=1, visionneuse intégrée, même origine uniquement) pour les
+    PDF et images, en téléchargement sinon."""
+    from django.http import FileResponse, Http404
+    ext = Path(nom).suffix.lstrip(".").lower()
+    apercu = request.GET.get("apercu") == "1" and ext in APERCU
+    try:
+        reponse = FileResponse(fichier.open("rb"), as_attachment=not apercu, filename=nom,
+                               **({"content_type": APERCU[ext]} if apercu else {}))
+    except FileNotFoundError:
+        raise Http404
+    if apercu:  # affichable dans la visionneuse de la plateforme, pas ailleurs
+        reponse["X-Frame-Options"] = "SAMEORIGIN"
+        reponse["Content-Security-Policy"] = "frame-ancestors 'self'"
+        reponse["Cache-Control"] = "private, max-age=300"
+    return reponse

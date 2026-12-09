@@ -22,7 +22,9 @@ def liste(request):
 
 @formateur_requis
 def _liste_formateur(request):
-    modules = modules_gerables(request.user)
+    from apps.core.session_travail import dates_seances, modules_de_session, session_travail
+    promo = session_travail(request)
+    modules = modules_de_session(request.user, promo).filter(pk__in=modules_gerables(request.user))
     form = ExerciceForm(request.POST or None, modules=modules)
     if request.method == "POST" and form.is_valid():
         ex = form.save(commit=False)
@@ -30,9 +32,14 @@ def _liste_formateur(request):
         ex.save()
         messages.success(request, "Exercice créé : ajoute ses questions.")
         return redirect("exercices:exercice", pk=ex.pk)
-    exercices = (services.exercices_gerables(request.user).select_related("module__formation", "seance")
-                 .prefetch_related("questions", "planifications__promotion"))
-    return render(request, "exercices/liste_formateur.html", {"form": form, "exercices": exercices,
+    exercices = list(Exercice.objects.filter(module__in=modules).select_related("module", "seance")
+                     .prefetch_related("questions", "planifications")
+                     .order_by("module__ordre", "seance__ordre", "titre"))
+    dates = dates_seances(promo)
+    for ex in exercices:  # où en est l'exercice dans CETTE session
+        ex.planif = next((p for p in ex.planifications.all() if p.promotion_id == promo.pk), None)
+        ex.evenement = dates.get(ex.seance_id)
+    return render(request, "exercices/liste_formateur.html", {"form": form, "exercices": exercices, "promo": promo,
                                                              "ouvrir_formulaire": request.method == "POST"})
 
 

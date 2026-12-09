@@ -2,12 +2,13 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, Max, Q
-from django.http import FileResponse, Http404
+from django.http import Http404, JsonResponse
+from django.utils import timezone
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
-from apps.core.fichiers import valider_fichier
+from apps.core.fichiers import servir, valider_fichier
 from apps.core.permissions import APPRENANT, formateur_requis, formations_gerables, modules_gerables, role_de
 from .acces import acces_module, etats_formateur, etats_modules
 from .forms import CibleForm, DocumentsFormSet, ObjectifsForm, RessourceForm, detection_types
@@ -29,10 +30,14 @@ def _formations_accessibles(request):
 
 
 def _formation_choisie(request):
-    """Formation affichée : ?formation=<id> parmi les formations accessibles, sinon la première."""
+    """Formation affichée : celle de la session de travail (sélecteur de l'en-tête) pour l'équipe,
+    celle de la session courante pour l'apprenant. Jamais de contenu hors session."""
     formations = _formations_accessibles(request).order_by("-active", "titre")
-    f_id = request.GET.get("formation", "")
-    return (formations.filter(pk=f_id).first() if f_id.isdigit() else None) or formations.first(), formations
+    if role_de(request.user) == APPRENANT:
+        return formations.first(), formations
+    from apps.core.session_travail import session_travail
+    promo = session_travail(request)
+    return (formations.filter(pk=promo.formation_id).first() if promo else None), formations
 
 
 def _verrouille(request, module, etat):
@@ -56,6 +61,7 @@ def _dates_promo(insc):
 
 @login_required
 def liste_modules(request):
+    from apps.core.session_travail import dates_seances, session_travail
     insc = inscription_courante(request.user)
     formation, formations = _formation_choisie(request)
     modules = []
@@ -66,8 +72,10 @@ def liste_modules(request):
                   .prefetch_related("seances", "quiz").order_by("ordre"))
         apprenant = role_de(request.user) == APPRENANT
         etats = etats_modules(insc, qs) if apprenant else etats_formateur(request.user, qs)
+        dates = dates_seances(session_travail(request))
         for m in qs:
             ids = [s.id for s in m.seances.all()]
+            evs = [dates[i] for i in ids if i in dates]
             faits = sum(1 for i in ids if i in rendus)
             quiz = next(iter(m.quiz.all()), None)
             modules.append({
@@ -76,10 +84,12 @@ def liste_modules(request):
                 "nb_competences": m.nb_competences,
                 "quiz": quiz, "score": scores.get(quiz.id) if quiz else None,
                 "acces": etats.get(m.id),
+                "debut": min((e.date_debut for e in evs), default=None),
+                "fin": max((e.date_debut for e in evs), default=None),
+                "realisees": sum(1 for e in evs if e.statut == "realise"),
             })
     return render(request, "formation/modules.html",
-                  {"formation": formation, "modules": modules, "inscription": insc,
-                   "formations": formations if formations.count() > 1 else None})
+                  {"formation": formation, "modules": modules, "inscription": insc, "promo": session_travail(request)})
 
 
 @login_required
@@ -142,6 +152,14 @@ def detail_seance(request, pk):
             return redirect("formation:seance", pk=seance.pk)
         n, aides = autoevaluation.enregistrer(insc, objectifs, request.POST)
         autoevaluation.signaler_besoin_aide(insc, seance, aides)
+        if request.headers.get("x-requested-with") == "fetch":  # enregistrement instantané (autoeval.js)
+            evals = autoevaluation.evaluations_de(insc, objectifs)
+            return JsonResponse({
+                "ok": bool(n), "aide_signalee": bool(aides),
+                "bilan": autoevaluation.bilan_seance(evals, objectifs),
+                "objectifs": {o.pk: {"niveau": a.niveau, "acquis": a.acquis, "progression": a.progression,
+                                     "aide": a.besoin_aide, "modifie": f"{timezone.localtime(a.modifie_le):%d/%m %H:%M}"}
+                              for o in objectifs if (a := evals.get(o.pk))}})
         if not n:
             messages.error(request, "Choisis ton niveau pour au moins un objectif.")
         else:
@@ -247,24 +265,22 @@ def _retour_sur(request, defaut):
 
 @formateur_requis
 def ressources(request):
-    """Bibliothèque des ressources des modules attribués, groupées par module."""
-    formations = formations_gerables(request.user)
-    modules = modules_gerables(request.user)
+    """Ressources de la session de travail (en-tête), groupées par module puis séance, datées dans la session."""
+    from apps.core.session_travail import dates_seances, modules_de_session, session_travail
+    promo = session_travail(request)
+    modules = modules_de_session(request.user, promo).filter(pk__in=modules_gerables(request.user))
     qs = (Ressource.objects.filter(Q(seance__module__in=modules) | Q(module__in=modules))
-          .select_related("seance__module", "module", "ajoute_par"))
-    f_id = request.GET.get("formation", "")
-    if f_id.isdigit():
-        qs = qs.filter(Q(seance__module__formation_id=f_id) | Q(module__formation_id=f_id))
-    q = request.GET.get("q", "").strip()
-    if q:
-        qs = qs.filter(Q(titre__icontains=q) | Q(instructions__icontains=q))
+          .select_related("seance__module", "module", "ajoute_par")
+          .order_by("seance__module__ordre", "module__ordre", "seance__ordre", "ordre", "pk"))
+    dates = dates_seances(promo)
     groupes = {}
     for r in qs:
         m = r.seance.module if r.seance_id else r.module
+        r.evenement = dates.get(r.seance_id)
         groupes.setdefault(m, []).append(r)
-    groupes = sorted(groupes.items(), key=lambda kv: (kv[0].formation_id, kv[0].ordre))
+    groupes = sorted(groupes.items(), key=lambda kv: kv[0].ordre)
     return render(request, "formation/ressources.html", {
-        "groupes": groupes, "total": qs.count(), "formations": formations, "f_id": f_id, "q": q})
+        "groupes": groupes, "total": qs.count(), "promo": promo, "modules_session": modules.order_by("ordre")})
 
 
 @formateur_requis
@@ -289,7 +305,11 @@ def ressource_editer(request, pk):
 @formateur_requis
 def documents_ajouter(request):
     """Ajout groupé : plusieurs documents (fichiers, notebooks, lien de classe virtuelle…) décrits un à un."""
+    from apps.core.session_travail import session_travail
     initial = {k: request.GET[k] for k in ("seance", "module", "promotion") if request.GET.get(k, "").isdigit()}
+    promo = session_travail(request)  # la session de travail pré-sélectionne la session cible
+    if promo and not ({"promotion", "seance", "module"} & initial.keys()):
+        initial["promotion"] = str(promo.pk)
     cible = CibleForm(request.POST or None, modules=modules_gerables(request.user), initial=initial, user=request.user)
     docs = DocumentsFormSet(request.POST or None, request.FILES or None,
                             queryset=Ressource.objects.none(), prefix="docs")
@@ -340,7 +360,4 @@ def ressource_fichier(request, pk):
     etat = acces_module(request.user, module)
     if not etat.ouvert:
         return _verrouille(request, module, etat)
-    try:
-        return FileResponse(r.fichier.open("rb"), as_attachment=True, filename=r.nom_fichier)
-    except FileNotFoundError:
-        raise Http404
+    return servir(request, r.fichier, r.nom_fichier)

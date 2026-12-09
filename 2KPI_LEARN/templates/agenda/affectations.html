@@ -23,7 +23,7 @@
 <div class="card">
   <div class="card-head"><h2 class="section-title">{% icon "user-check" size=18 %} Formateur référent</h2></div>
   {% if promotion.formateur %}
-  <p><strong>{{ promotion.formateur.get_full_name|default:promotion.formateur.username }}</strong> - <span class="pill pill-ok">tous les modules</span></p>
+  <p><strong>{{ promotion.formateur.get_full_name|default:promotion.formateur.username }}</strong> - <span class="voyant voyant-ok">tous les modules</span></p>
   <p class="muted"><small>Le référent pilote la promotion (calendrier compris). Il se change dans la <a href="{% url 'agenda:fiche_vitrine' promotion.pk %}">fiche de la session</a>.</small></p>
   {% else %}
   <p class="muted">Aucun référent. Choisis-le dans la <a href="{% url 'agenda:fiche_vitrine' promotion.pk %}">fiche de la session</a>.</p>

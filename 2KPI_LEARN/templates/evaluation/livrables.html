@@ -7,37 +7,31 @@
   <div>
     <span class="eyebrow">{% icon "briefcase" size=14 %} {% if est_admin %}Pédagogie{% else %}Espace formateur{% endif %}</span>
     <h1>Correction des livrables</h1>
-    <p class="muted">Note sur 20 et observations ; l'apprenant est notifié dès l'enregistrement.</p>
+    {% include "partials/session_contexte.html" %}
   </div>
+  <span class="info-bulle" tabindex="0" data-info="Note sur 20 et observations : l'apprenant est notifié dès l'enregistrement.">{% icon "info" size=16 %}</span>
 </div>
 
 <div class="toolbar">
   <nav class="tabs" aria-label="Filtrer par statut">
-    <a href="?statut=a_corriger{% if promo_id %}&promotion={{ promo_id }}{% endif %}" {% if filtre == "a_corriger" %}class="on"{% endif %}>{% icon "clock" size=14 %} À corriger {% if nb_a_corriger %}<span class="badge">{{ nb_a_corriger }}</span>{% endif %}</a>
-    <a href="?statut=corriges{% if promo_id %}&promotion={{ promo_id }}{% endif %}" {% if filtre == "corriges" %}class="on"{% endif %}>{% icon "circle-check" size=14 %} Corrigés</a>
-    <a href="?statut=tous{% if promo_id %}&promotion={{ promo_id }}{% endif %}" {% if filtre == "tous" %}class="on"{% endif %}>Tous</a>
+    <a href="?statut=a_corriger" {% if filtre == "a_corriger" %}class="on"{% endif %}>{% icon "clock" size=14 %} À corriger {% if nb_a_corriger %}<span class="badge">{{ nb_a_corriger }}</span>{% endif %}</a>
+    <a href="?statut=corriges" {% if filtre == "corriges" %}class="on"{% endif %}>{% icon "circle-check" size=14 %} Corrigés</a>
+    <a href="?statut=tous" {% if filtre == "tous" %}class="on"{% endif %}>Tous</a>
   </nav>
-  {% if promotions|length > 1 %}
-  <form method="get">
-    <input type="hidden" name="statut" value="{{ filtre }}">
-    <select name="promotion" aria-label="Promotion" onchange="this.form.submit()">
-      <option value="">Toutes les promotions</option>
-      {% for p in promotions %}<option value="{{ p.id }}" {% if promo_id == p.id|stringformat:"d" %}selected{% endif %}>{{ p.nom }}</option>{% endfor %}
-    </select>
-  </form>
-  {% endif %}
 </div>
 
-<div class="table-wrap">
+<div data-liste="livrables">
+{% include "partials/barre_liste.html" with filtres="module:Module,apprenant:Apprenant" placeholder="Apprenant, séance…" total=livrables|length %}
+<div class="card table-wrap">
 <table class="tbl">
-  <thead><tr><th>Apprenant</th><th>Séance</th><th>Fichier</th><th style="min-width:360px">Évaluation</th></tr></thead>
+  <thead><tr><th>Apprenant</th><th>Séance</th><th>Fichier</th><th class="col-evaluation">Évaluation</th></tr></thead>
   <tbody>
   {% for l in livrables %}
-    <tr>
+    <tr data-item data-f-module="{{ l.seance.module.code }}" data-f-apprenant="{{ l.inscription.apprenant.get_full_name|default:l.inscription.apprenant.username }}">
       <td><div class="list-item" style="padding:0;border:0">{% avatar l.inscription.apprenant %}
         <span class="grow"><strong>{{ l.inscription.apprenant.get_full_name|default:l.inscription.apprenant.username }}</strong><small>{{ l.inscription.promotion.nom }}</small></span></div></td>
       <td><strong>{{ l.seance.module.code }}</strong> · {{ l.seance.get_jour_display }}<br><small class="muted">{{ l.seance.theme|default:"Séance" }}</small></td>
-      <td>{% if l.fichier %}<a class="btn btn-sm btn-secondary" href="{% url 'evaluation:livrable_fichier' l.pk %}">{% icon "download" size=14 %} Ouvrir</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if l.fichier %}<span class="actions">{% if l.fichier|apercu_possible %}<a class="btn btn-sm" data-apercu="Livrable · {{ l.inscription.apprenant.get_full_name|default:l.inscription.apprenant.username }}" href="{% url 'evaluation:livrable_fichier' l.pk %}" title="Aperçu">{% icon "eye" size=14 %}<span class="sr-only">Aperçu</span></a>{% endif %}<a class="btn btn-sm btn-secondary" href="{% url 'evaluation:livrable_fichier' l.pk %}" title="Télécharger">{% icon "download" size=14 %}<span class="sr-only">Télécharger</span></a></span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>
         <form method="post" class="grade-form">{% csrf_token %}
           <input type="hidden" name="livrable" value="{{ l.id }}">
@@ -52,5 +46,7 @@
   {% endfor %}
   </tbody>
 </table>
+<p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun livrable pour ces filtres.</p>
+</div>
 </div>
 {% endblock %}

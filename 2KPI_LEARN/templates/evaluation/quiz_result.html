@@ -20,7 +20,7 @@
     <li class="list-item">
       {% if r.ok %}<span class="result-ok">{% icon "circle-check" %}</span>{% else %}<span class="result-ko">{% icon "circle-x" %}</span>{% endif %}
       <span class="grow">{{ forloop.counter }}. {{ r.q.intitule }}</span>
-      <span class="pill {% if r.ok %}pill-ok{% else %}pill-ko{% endif %}">{% if r.ok %}Correct{% else %}À revoir{% endif %}</span>
+      <span class="voyant {% if r.ok %}voyant-ok{% else %}voyant-ko{% endif %}">{% if r.ok %}Correct{% else %}À revoir{% endif %}</span>
     </li>
     {% endfor %}
   </ul>

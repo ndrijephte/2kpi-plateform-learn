@@ -1,0 +1,7 @@
+{% load ui %}{# Rappel de la session de travail en tête de page (liste rattachée à une session). Paramètre : promo #}
+{% if promo %}<p class="session-contexte">
+  <span class="etat-session etat-{{ promo.etat_session.1 }}">{{ promo.etat_session.0 }}</span>
+  <strong>{{ promo.nom }}</strong>
+  <span class="muted">{% icon "calendar-days" size=13 %} {{ promo.date_debut|date:"d/m/Y" }}</span>
+  <span class="info-bulle" tabindex="0" data-info="Liste rattachée à cette session : change-la avec le sélecteur en haut de page.">{% icon "info" size=13 %}</span>
+</p>{% endif %}

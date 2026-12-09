@@ -2,6 +2,10 @@
 {% load ui %}
 {% block body %}
 <div class="auth" style="--auth-bg:url('{{ image_connexion_url }}')">
+  <button class="bascule-theme" type="button" data-theme-bascule aria-pressed="false" title="Mode nuit">
+    <span class="etoiles" aria-hidden="true"></span>
+    <span class="astre" aria-hidden="true"><span class="soleil">{% icon "sun" size=14 %}</span><span class="lune">{% icon "moon" size=13 %}</span></span>
+    <span class="sr-only">Mode nuit</span></button>
   <section class="auth-hero">
     <a class="brand brand-lg" href="{% url 'login' %}">{% include "partials/brand.html" %}</a>
     <div class="auth-hero-text">

@@ -294,8 +294,13 @@ def candidatures(request):
                     insc.paiement = request.POST["paiement"]
                     insc.save(update_fields=["paiement"])
                 elif action == "prerequis":
+                    from apps.evaluation.grille import verifier
                     p = get_object_or_404(insc.formation.prerequis, pk=request.POST.get("prerequis"))
-                    definir_prerequis(insc, {p.pk: OK})
+                    pi = insc.prerequis.filter(prerequis=p).first()
+                    if pi and pi.etape == "attente":
+                        verifier(pi, request.user, True)  # trace la vérification et prévient l'apprenant
+                    else:
+                        definir_prerequis(insc, {p.pk: OK})
                 elif action == "inviter":
                     if services.envoyer_invitation(request, insc.apprenant, insc.promotion):
                         messages.success(request, f"Invitation renvoyée à {insc.apprenant.email}.")
@@ -444,3 +449,43 @@ def choisir_session(request):
             profil.save(update_fields=["inscription_choisie"])
             messages.info(request, f"Session affichée : {insc.promotion.nom} ({insc.formation.titre}).")
     return redirect(suite)
+
+
+# ---------- Apprenant : déclarer ses prérequis (vérifiés par l'équipe) ----------
+
+@login_required
+def mes_prerequis(request):
+    """Chaque prérequis des formations suivies : l'apprenant le déclare rempli (précision, preuve),
+    un formateur de la session ou l'administration le valide. Participer à sa propre inscription."""
+    from django.core.exceptions import ValidationError
+    from apps.core.fichiers import valider_fichier
+    from apps.evaluation import grille
+    S = Inscription.Statut
+    inscriptions = list(Inscription.objects.filter(apprenant=request.user, statut__in=[S.ADMISE, S.CONFIRMEE, S.EN_COURS])
+                        .select_related("formation", "promotion").order_by("-id"))
+    if request.method == "POST":
+        insc = next((i for i in inscriptions if str(i.pk) == request.POST.get("inscription")), None)
+        p = insc.formation.prerequis.filter(pk=request.POST.get("prerequis")).first() if insc else None
+        fichier = request.FILES.get("justificatif")
+        if p is None:
+            messages.error(request, "Prérequis introuvable.")
+        else:
+            deja = insc.prerequis.filter(prerequis=p).first()
+            try:
+                if fichier:
+                    valider_fichier(fichier)
+                if p.justificatif and not fichier and not (deja and deja.justificatif):
+                    raise ValidationError("Joins une preuve (capture, attestation…) pour ce prérequis.")
+                grille.declarer(insc, p, (request.POST.get("commentaire") or "").strip(), fichier)
+                messages.success(request, f"« {p.libelle} » envoyé pour vérification.")
+            except ValidationError as e:
+                messages.error(request, " ".join(e.messages))
+        return redirect(f"{reverse('comptes:mes_prerequis')}#p{request.POST.get('prerequis', '')}")
+    blocs = []
+    for i in inscriptions:
+        lignes = grille.lignes_prerequis(i)
+        if lignes:
+            valides = sum(1 for _, pi in lignes if pi and pi.etape == "valide")
+            blocs.append({"inscription": i, "lignes": lignes, "valides": valides, "total": len(lignes),
+                          "pct": round(100 * valides / len(lignes))})
+    return render(request, "comptes/mes_prerequis.html", {"blocs": blocs})

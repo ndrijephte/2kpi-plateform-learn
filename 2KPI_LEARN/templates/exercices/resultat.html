@@ -18,7 +18,7 @@
 {% for item in items %}{% with q=item.q r=item.r %}
 <div class="card question-exercice">
   <div class="card-head"><h2 class="section-title"><span class="pill">Q{{ forloop.counter }}</span>
-    {% if r and r.points == q.points %}<span class="pill pill-ok">Juste</span>{% elif r and r.points %}<span class="pill pill-warn">Partiel</span>{% else %}<span class="pill pill-ko">Faux</span>{% endif %}</h2>
+    {% if r and r.points == q.points %}<span class="voyant voyant-ok">Juste</span>{% elif r and r.points %}<span class="voyant voyant-warn">Partiel</span>{% else %}<span class="voyant voyant-ko">Faux</span>{% endif %}</h2>
     <strong>{% if r and r.points is not None %}{{ r.points|floatformat:"-2" }}{% else %}0{% endif %} / {{ q.points|floatformat:"-2" }}</strong></div>
   <div class="texte-riche enonce">{{ q.enonce|riche }}</div>
   {% include "exercices/_reponse.html" with montrer_attendu=True %}

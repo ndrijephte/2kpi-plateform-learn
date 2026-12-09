@@ -1,0 +1,16 @@
+{% load ui %}{% comment %}Barre d'une liste [data-liste] : recherche, filtres, bascule tableau / cartes.
+   Paramètres : filtres = "nom:Libellé,nom2:Libellé2" ; total ; placeholder{% endcomment %}
+<div class="barre-liste" role="search">
+  <label class="barre-recherche">{% icon "search" size=15 %}<span class="sr-only">Rechercher</span>
+    <input type="search" data-liste-recherche placeholder="{{ placeholder|default:'Rechercher…' }}"></label>
+  {% for f in filtres|filtres_liste %}
+  <label class="barre-filtre" title="{{ f.1 }}">{% icon "filter" size=14 %}<span class="sr-only">{{ f.1 }}</span>
+    <select data-filtre="{{ f.0 }}"><option value="">{{ f.1 }} : tous</option></select></label>
+  {% endfor %}
+  <button type="button" class="btn btn-sm btn-secondary" data-liste-reset title="Effacer les filtres">{% icon "x" size=14 %}<span class="sr-only">Effacer les filtres</span></button>
+  <span class="barre-compte" title="Éléments affichés">{% icon "list-checks" size=14 %} <b data-liste-compte>{{ total }}</b></span>
+  <span class="bascule-vue" role="group" aria-label="Affichage">
+    <button type="button" data-vue-btn="tableau" aria-pressed="true" title="Tableau">{% icon "table" size=16 %}<span class="sr-only">Tableau</span></button>
+    <button type="button" data-vue-btn="cartes" aria-pressed="false" title="Cartes">{% icon "grid" size=16 %}<span class="sr-only">Cartes</span></button>
+  </span>
+</div>

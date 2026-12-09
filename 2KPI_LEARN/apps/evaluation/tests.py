@@ -95,6 +95,17 @@ class AutoEvaluationTests(BaseTest):
         self.assertEqual(acquis.context["synthese"]["acquis"], 1)
         self.assertContains(acquis, "Créer un compte Earth Engine")
 
+    def test_enregistrement_instantane(self):
+        """autoeval.js : un clic = une requête, réponse JSON avec le bilan à jour (pas de rechargement)."""
+        c = self.client_de(self.app_a)
+        r = c.post(self.url, {"action": "autoevaluation", f"niveau_{self.o1.pk}": "4", f"aide_{self.o1.pk}": "on"},
+                   HTTP_X_REQUESTED_WITH="fetch")
+        d = r.json()
+        self.assertEqual((d["bilan"]["evalues"], d["bilan"]["acquis"], d["bilan"]["total"]), (1, 1, 2))
+        self.assertTrue(d["aide_signalee"])
+        self.assertEqual(d["objectifs"][str(self.o1.pk)]["niveau"], 4)
+        self.assertContains(c.get(self.url), "data-autoeval")
+
     def test_module_ferme_ou_autre_role(self):
         from apps.evaluation.models import AutoEvaluation
         self.client_de(self.app_b).post(self.url, {"action": "autoevaluation", f"niveau_{self.o1.pk}": "2"})

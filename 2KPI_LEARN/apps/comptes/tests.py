@@ -409,3 +409,70 @@ class AdmissionsTests(BaseTest):
         for etape in ("a_confirmer", "confirmees", "historique", "interets"):
             self.assertEqual(admin.get(self.url + f"?etape={etape}").status_code, 200)
         self.assertEqual(self.client_de(self.form_a).get(self.url).status_code, 403)
+
+
+class PrerequisDeclaresTests(BaseTest):
+    """L'apprenant déclare, le formateur de la session vérifie, l'inscription se confirme d'elle-même."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.fichier = SimpleUploadedFile
+        Promotion.objects.filter(pk=self.promo_a.pk).update(statut=Promotion.Statut.INSCRIPTIONS)
+        self.p = self.formation.prerequis.first()
+        self.p.obligatoire, self.p.justificatif = True, True
+        self.p.save()
+        self.formation.prerequis.exclude(pk=self.p.pk).update(obligatoire=False)
+        Inscription.objects.filter(pk=self.insc_a.pk).update(statut="admise", paiement="recu")
+        self.url = reverse("comptes:mes_prerequis")
+
+    def test_parcours_complet(self):
+        app = self.client_de(self.app_a)
+        self.assertContains(app.get(self.url), self.p.libelle)
+        # preuve demandée : refusé sans fichier
+        app.post(self.url, {"inscription": self.insc_a.pk, "prerequis": self.p.pk})
+        self.assertFalse(self.insc_a.prerequis.filter(declare_le__isnull=False).exists())
+        app.post(self.url, {"inscription": self.insc_a.pk, "prerequis": self.p.pk, "commentaire": "QGIS 3.34",
+                            "justificatif": self.fichier("capture.png", b"\x89PNG\r\n")})
+        pi = self.insc_a.prerequis.get(prerequis=self.p)
+        self.assertEqual(pi.etape, "attente")
+        self.assertTrue(self.form_a.notifications.filter(titre__contains="Prérequis à vérifier").exists())
+        # le formateur de la session voit la déclaration et sa preuve ; un autre formateur non
+        f = self.client_de(self.form_a)
+        r = f.get(reverse("evaluation:prerequis_a_verifier"))
+        self.assertContains(r, "QGIS 3.34")
+        self.assertEqual(f.get(reverse("evaluation:prerequis_justificatif", args=[pi.pk])).status_code, 200)
+        self.assertEqual(self.client_de(self.form_b).get(reverse("evaluation:prerequis_justificatif", args=[pi.pk])).status_code, 403)
+        # renvoi avec motif, puis nouvelle déclaration et validation → confirmation automatique
+        f = self.client_de(self.form_a)
+        f.post(reverse("evaluation:prerequis_a_verifier"), {"declaration": pi.pk, "decision": "refuser", "motif": "Capture illisible"})
+        pi.refresh_from_db()
+        self.assertEqual((pi.etape, pi.motif_refus), ("refuse", "Capture illisible"))
+        app = self.client_de(self.app_a)
+        self.assertContains(app.get(self.url), "Capture illisible")
+        app.post(self.url, {"inscription": self.insc_a.pk, "prerequis": self.p.pk})  # preuve déjà jointe
+        pi.refresh_from_db()
+        self.assertEqual(pi.etape, "attente")
+        self.client_de(self.form_a).post(reverse("evaluation:prerequis_a_verifier"), {"declaration": pi.pk, "decision": "valider"})
+        pi.refresh_from_db()
+        self.assertEqual((pi.etape, pi.verifie_par), ("valide", self.form_a))
+        self.insc_a.refresh_from_db()
+        self.assertEqual(self.insc_a.statut, "confirmee")
+
+    def test_admin_valide_depuis_les_admissions(self):
+        self.client_de(self.app_a).post(self.url, {"inscription": self.insc_a.pk, "prerequis": self.p.pk,
+                                                   "justificatif": self.fichier("a.pdf", b"%PDF-1.4")})
+        admin = self.client_de(self.admin)
+        url = reverse("comptes:candidatures") + "?etape=a_confirmer"
+        self.assertContains(admin.get(url), "Déclaré par l'apprenant")
+        admin.post(url, {"action": "prerequis", "inscription": self.insc_a.pk, "prerequis": self.p.pk})
+        self.insc_a.refresh_from_db()
+        self.assertEqual(self.insc_a.statut, "confirmee")
+        self.assertEqual(self.insc_a.prerequis.get(prerequis=self.p).verifie_par, self.admin)
+
+    def test_menu_et_taches(self):
+        r = self.client_de(self.app_a).get(reverse("tableau_bord:accueil"))
+        self.assertGreaterEqual(r.context["prerequis_a_declarer"], 1)
+        self.assertContains(r, "à déclarer")
+        self.assertContains(r, "menu-profil")
+        self.assertNotContains(r, "sidebar-user")

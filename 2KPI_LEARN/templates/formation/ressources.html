@@ -7,33 +7,52 @@
   <div>
     <span class="eyebrow">{% icon "briefcase" size=14 %} {% if est_admin %}Pédagogie{% else %}Espace formateur{% endif %}</span>
     <h1>Ressources pédagogiques</h1>
-    <p class="muted">Supports, notebooks, archives, données et liens mis à disposition des apprenants, avec leurs consignes.</p>
+    {% include "partials/session_contexte.html" %}
   </div>
-  <a class="btn" href="{% url 'formation:ressource_ajouter' %}">{% icon "upload" size=16 %} Ajouter des documents</a>
+  {% if promo %}<a class="btn" href="{% url 'formation:ressource_ajouter' %}?session={{ promo.pk }}">{% icon "upload" size=16 %} Ajouter des documents</a>{% endif %}
 </div>
-<div class="toolbar">
-  <span class="muted">{{ total }} ressource{{ total|pluralize }}</span>
-  <form method="get" role="search">
-    {% if formations|length > 1 %}
-    <select name="formation" aria-label="Formation" onchange="this.form.submit()">
-      <option value="">Toutes les formations</option>
-      {% for f in formations %}<option value="{{ f.id }}" {% if f_id == f.id|stringformat:"d" %}selected{% endif %}>{{ f.titre }}</option>{% endfor %}
-    </select>
-    {% endif %}
-    <input type="text" name="q" value="{{ q }}" placeholder="Titre, consigne…" aria-label="Rechercher">
-    <button class="btn btn-secondary btn-sm" type="submit">Rechercher</button>
-  </form>
-</div>
-{% for module, liste in groupes %}
-  <div class="card">
-    <div class="card-head">
-      <h2 class="section-title"><span class="pill">{{ module.code }}</span> {{ module.titre }}</h2>
-      <a class="link" href="{% url 'formation:ressource_ajouter' %}?module={{ module.pk }}&next={{ request.get_full_path|urlencode }}">{% icon "plus" size=14 %} Ajouter</a>
-    </div>
-    {% include "formation/_ressources.html" with ressources=liste peut_gerer=True %}
+
+{% if not promo %}
+<div class="card empty"><span class="ico-tile">{% icon "graduation-cap" %}</span><strong>Aucune session</strong>Les ressources se rattachent aux modules d'une session : crée ou rejoins une session d'abord.</div>
+{% else %}
+<div data-liste="ressources">
+  {% include "partials/barre_liste.html" with filtres="module:Module,seance:Séance,type:Type" placeholder="Titre, description…" %}
+  <div class="card table-wrap">
+  <table class="tbl">
+    <thead><tr><th>Ressource</th><th>Séance</th><th>Type</th><th>Ajout</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    {% for module, liste in groupes %}
+    <tbody data-groupe>
+      <tr class="groupe-ligne"><th class="groupe" colspan="5"><span class="groupe-titre"><span class="pill">{{ module.code }}</span> {{ module.titre }}
+        <a class="btn btn-sm btn-secondary" href="{% url 'formation:ressource_ajouter' %}?module={{ module.pk }}&session={{ promo.pk }}&next={{ request.get_full_path|urlencode }}" title="Ajouter à ce module">{% icon "plus" size=13 %}<span class="sr-only">Ajouter</span></a></span></th></tr>
+      {% for r in liste %}
+      <tr data-item data-f-module="{{ module.code }} · {{ module.titre }}" data-f-seance="{% if r.seance %}Séance {{ r.seance.ordre }}{% else %}Tout le module{% endif %}" data-f-type="{{ r.get_type_display }}">
+        <td><div class="cellule-titre"><span class="ico-tile{% if r.est_visio %} coral{% endif %}">{% icone_ressource r.type %}</span>
+          <div><strong>{{ r.titre }}</strong>
+            <small class="muted">{% if r.fichier %}{{ r.extension }} · {{ r.taille }}{% elif r.url %}{% icon "link" size=11 %} lien{% endif %}
+              {% if r.instructions %}<span class="info-bulle" tabindex="0" data-info="{{ r.instructions|truncatechars:240 }}">{% icon "info" size=13 %}</span>{% endif %}</small></div></div></td>
+        <td>{% if r.seance %}<span class="voyant{% if r.evenement.statut == 'realise' %} voyant-ok{% elif r.evenement.statut == 'annule' %} voyant-ko{% endif %}" title="{{ r.seance.titre }}{% if r.evenement %} · {{ r.evenement.get_statut_display }}{% endif %}">n° {{ r.seance.ordre }}{% if r.evenement %} · {{ r.evenement.date_debut|date:"d/m" }}{% endif %}</span>
+          {% else %}<span class="muted" title="Disponible pour tout le module">{% icon "layers" size=13 %} Module</span>{% endif %}</td>
+        <td><small>{{ r.get_type_display }}</small></td>
+        <td><small class="muted"{% if r.ajoute_par %} title="{{ r.ajoute_par.get_full_name|default:r.ajoute_par.username }}"{% endif %}>{% icon "user" size=12 %} {{ r.date_ajout|date:"d/m/y" }}</small></td>
+        <td><div class="actions-icones">
+          {% if r.fichier %}{% if r.fichier|apercu_possible %}<a class="btn btn-sm" data-apercu="{{ r.titre }}" href="{% url 'formation:ressource_fichier' r.pk %}" title="Aperçu">{% icon "eye" size=14 %}<span class="sr-only">Aperçu</span></a>{% endif %}
+            <a class="btn btn-sm btn-secondary" href="{% url 'formation:ressource_fichier' r.pk %}" title="Télécharger">{% icon "download" size=14 %}<span class="sr-only">Télécharger</span></a>{% endif %}
+          {% if r.colab_url %}<a class="btn btn-sm btn-navy" href="{{ r.colab_url }}" target="_blank" rel="noopener" title="Ouvrir dans Colab">{% icon "play" size=14 %}<span class="sr-only">Colab</span></a>{% endif %}
+          {% if r.url %}<a class="btn btn-sm btn-secondary" href="{{ r.url }}" target="_blank" rel="noopener" title="{% if r.est_visio %}Rejoindre le cours{% else %}Ouvrir le lien{% endif %}">{% if r.est_visio %}{% icon "video" size=14 %}{% else %}{% icon "external-link" size=14 %}{% endif %}<span class="sr-only">Ouvrir</span></a>{% endif %}
+          <a class="btn btn-sm btn-secondary" href="{% url 'formation:ressource_modifier' r.pk %}?next={{ request.get_full_path|urlencode }}" title="Modifier">{% icon "pencil" size=14 %}<span class="sr-only">Modifier</span></a>
+          <form method="post" action="{% url 'formation:ressource_supprimer' r.pk %}" class="inline" onsubmit="return confirm('Supprimer « {{ r.titre|escapejs }} » et son fichier ?')">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-ghost-danger" type="submit" title="Supprimer">{% icon "trash" size=14 %}<span class="sr-only">Supprimer</span></button></form>
+        </div></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% empty %}
+    <tbody><tr><td colspan="5"><div class="empty"><span class="ico-tile">{% icon "folder" %}</span><strong>Aucune ressource dans cette session</strong>Dépose les premiers supports avec « Ajouter des documents ».</div></td></tr></tbody>
+    {% endfor %}
+  </table>
+  <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun résultat pour ces filtres.</p>
   </div>
-{% empty %}
-  <div class="card empty"><span class="ico-tile">{% icon "folder" %}</span><strong>Aucune ressource</strong>
-    {% if formations %}Dépose les premiers supports avec le bouton « Ajouter des documents ».{% else %}Aucune formation ne t'est encore rattachée (via une promotion).{% endif %}</div>
-{% endfor %}
+</div>
+{% endif %}
 {% endblock %}

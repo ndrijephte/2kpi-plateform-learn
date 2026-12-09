@@ -8,7 +8,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap">
+<script>/* thème avant affichage : pas de flash blanc en mode nuit */
+(function(){var c="auto";try{c=localStorage.getItem("theme")||"auto"}catch(e){}
+var nuit=c==="sombre"||(c==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
+document.documentElement.setAttribute("data-theme",nuit?"dark":"light")})();</script>
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="{% static 'css/app.css' %}">
+<script src="{% static 'js/theme.js' %}" defer></script>
 <script src="{% static 'js/editeur.js' %}" defer></script>
 </head>
 <body>
@@ -41,6 +47,8 @@
         {% icon "calendar-days" %}<span>Agenda des séances</span></a>
       <a href="{% url 'evaluation:livrables' %}" {% if rubrique == "livrables" %}class="active" aria-current="page"{% endif %}>
         {% icon "clipboard-check" %}<span>Livrables</span></a>
+      <a href="{% url 'evaluation:prerequis_a_verifier' %}" {% if rubrique == "prerequis" %}class="active" aria-current="page"{% endif %}>
+        {% icon "list-checks" %}<span>Prérequis</span>{% if prerequis_a_verifier %}<span class="badge" aria-label="{{ prerequis_a_verifier }} à vérifier">{{ prerequis_a_verifier }}</span>{% endif %}</a>
       <a href="{% url 'exercices:liste' %}" {% if rubrique == "exercices" %}class="active" aria-current="page"{% endif %}>
         {% icon "pencil" %}<span>Exercices</span></a>
       <a href="{% url 'formation:ressources' %}" {% if rubrique == "ressources" %}class="active" aria-current="page"{% endif %}>
@@ -63,6 +71,8 @@
         {% icon "calendar-days" %}<span>Mes séances</span></a>
       <a href="{% url 'evaluation:livrables' %}" {% if rubrique == "livrables" %}class="active" aria-current="page"{% endif %}>
         {% icon "clipboard-check" %}<span>Livrables à corriger</span></a>
+      <a href="{% url 'evaluation:prerequis_a_verifier' %}" {% if rubrique == "prerequis" %}class="active" aria-current="page"{% endif %}>
+        {% icon "list-checks" %}<span>Prérequis</span>{% if prerequis_a_verifier %}<span class="badge" aria-label="{{ prerequis_a_verifier }} à vérifier">{{ prerequis_a_verifier }}</span>{% endif %}</a>
       <a href="{% url 'exercices:liste' %}" {% if rubrique == "exercices" %}class="active" aria-current="page"{% endif %}>
         {% icon "pencil" %}<span>Exercices</span></a>
       <a href="{% url 'formation:ressources' %}" {% if rubrique == "ressources" %}class="active" aria-current="page"{% endif %}>
@@ -82,6 +92,8 @@
         {% icon "pencil" %}<span>Mes exercices</span></a>
       <a href="{% url 'agenda:mon_agenda' %}" {% if rubrique == "agenda" %}class="active" aria-current="page"{% endif %}>
         {% icon "calendar-days" %}<span>Mon agenda</span></a>
+      <a href="{% url 'comptes:mes_prerequis' %}" {% if rubrique == "prerequis" %}class="active" aria-current="page"{% endif %}>
+        {% icon "list-checks" %}<span>Mes prérequis</span>{% if prerequis_a_declarer %}<span class="badge" aria-label="{{ prerequis_a_declarer }} à déclarer">{{ prerequis_a_declarer }}</span>{% endif %}</a>
       <a href="{% url 'comptes:mes_sessions' %}" {% if rubrique == "sessions" %}class="active" aria-current="page"{% endif %}>
         {% icon "layers" %}<span>Mes sessions</span></a>
       {% endif %}
@@ -94,20 +106,8 @@
       <a href="{% url 'agenda:envoyer' %}" {% if rubrique == "envoyer" %}class="active" aria-current="page"{% endif %}>
         {% icon "send" %}<span>Envoyer une notification</span></a>
       {% endif %}
-      <a href="{% url 'comptes:profil' %}" {% if rubrique == "profil" %}class="active" aria-current="page"{% endif %}>
-        {% icon "user" %}<span>Mon profil</span></a>
     </nav>
 
-    <div class="sidebar-user">
-      {% avatar user %}
-      <div class="who">
-        <strong>{{ user.get_full_name|default:user.username }}</strong>
-        <span class="role-chip">{{ role_libelle }}</span>
-      </div>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
-        <button class="icon-btn" type="submit" title="Déconnexion" aria-label="Déconnexion">{% icon "log-out" size=18 %}</button>
-      </form>
-    </div>
   </aside>
   <div class="scrim" data-nav-close></div>
 
@@ -124,8 +124,45 @@
         </select><noscript><button class="btn btn-sm btn-secondary" type="submit">OK</button></noscript>
       </form>
       {% endif %}
-      <a class="icon-btn bell" href="{% url 'agenda:notifications' %}" aria-label="Notifications">
+      {% if sessions_travail %}
+      <form class="choix-session" method="get" action="{{ request.path }}" title="Session affichée dans les cours, ressources, exercices et livrables">
+        <span class="voyant voyant-{% if session_travail.statut == 'en_cours' %}ok{% elif session_travail.statut == 'en_pause' %}warn{% endif %} voyant-mini" aria-hidden="true"></span>
+        <label class="sr-only" for="session-travail">Session de travail</label>
+        <select id="session-travail" name="session" onchange="this.form.submit()">
+          {% regroup sessions_travail by get_statut_display as sessions_par_statut %}
+          {% for g in sessions_par_statut %}<optgroup label="{{ g.grouper }}">{% for p in g.list %}<option value="{{ p.pk }}"{% if session_travail and p.pk == session_travail.pk %} selected{% endif %}>{{ p.nom }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select><noscript><button class="btn btn-sm btn-secondary" type="submit">OK</button></noscript>
+      </form>
+      {% endif %}
+      <button class="bascule-theme" type="button" data-theme-bascule aria-pressed="false" title="Mode nuit">
+        <span class="etoiles" aria-hidden="true"></span>
+        <span class="astre" aria-hidden="true"><span class="soleil">{% icon "sun" size=14 %}</span><span class="lune">{% icon "moon" size=13 %}</span></span>
+        <span class="sr-only">Mode nuit</span></button>
+      <a class="icon-btn bell" href="{% url 'agenda:notifications' %}" aria-label="Notifications" title="Notifications">
         {% icon "bell" %}{% if notifs_non_lues %}<span class="dot"></span>{% endif %}</a>
+      <details class="menu-profil" data-menu-profil>
+        <summary class="menu-profil-bouton" aria-label="Mon compte : {{ user.get_full_name|default:user.username }}" title="Mon compte">
+          {% avatar user %}<span class="menu-profil-nom"><strong>{{ user.get_full_name|default:user.username }}</strong><small>{{ role_libelle }}</small></span>
+          {% icon "chevron-down" size=15 %}</summary>
+        <div class="menu-profil-panneau">
+          <div class="menu-profil-tete">{% avatar user "avatar-lg" %}
+            <div><strong>{{ user.get_full_name|default:user.username }}</strong><small>{{ user.email|default:user.username }}</small>
+              <span class="role-chip">{{ role_libelle }}</span></div></div>
+          <nav class="menu-profil-liens">
+            <a href="{% url 'comptes:profil' %}">{% icon "user" size=17 %} Mon profil</a>
+            {% if est_apprenant %}<a href="{% url 'comptes:mes_sessions' %}">{% icon "graduation-cap" size=17 %} Mes sessions</a>
+            <a href="{% url 'comptes:mes_prerequis' %}">{% icon "list-checks" size=17 %} Mes prérequis</a>{% endif %}
+            <a href="{% url 'agenda:notifications' %}">{% icon "bell" size=17 %} Notifications{% if notifs_non_lues %}<span class="badge">{{ notifs_non_lues }}</span>{% endif %}</a>
+          </nav>
+          <div class="menu-profil-theme" role="group" aria-label="Apparence">
+            <button type="button" data-theme-choix="clair" aria-pressed="false">{% icon "sun" size=15 %} Jour</button>
+            <button type="button" data-theme-choix="sombre" aria-pressed="false">{% icon "moon" size=15 %} Nuit</button>
+            <button type="button" data-theme-choix="auto" aria-pressed="false">{% icon "monitor" size=15 %} Auto</button>
+          </div>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+            <button class="menu-profil-sortie" type="submit">{% icon "log-out" size=17 %} Déconnexion</button></form>
+        </div>
+      </details>
     </header>
 
     <main class="container" id="contenu">
@@ -142,6 +179,18 @@
       {% if session_en_pause %}<p class="bandeau-pause" role="status">{% icon "pause" size=16 %} La session « {{ session_en_pause.nom }} » est en pause. Tes contenus déjà ouverts restent accessibles ; la suite reprendra à la reprise de la session.</p>{% endif %}
       {% block content %}{% endblock %}
     </main>
+    <dialog class="visionneuse" id="visionneuse" aria-labelledby="visionneuse-titre">
+      <div class="visionneuse-tete">
+        <span class="ico-tile">{% icon "eye" size=18 %}</span>
+        <strong id="visionneuse-titre" class="grow">Aperçu</strong>
+        <a class="btn btn-sm btn-secondary" data-visionneuse-onglet href="#" target="_blank" rel="noopener" title="Ouvrir dans un nouvel onglet">{% icon "maximize" size=14 %}<span class="sr-only">Plein écran</span></a>
+        <a class="btn btn-sm btn-secondary" data-visionneuse-telecharger href="#" title="Télécharger">{% icon "download" size=14 %}<span class="sr-only">Télécharger</span></a>
+        <button class="btn btn-sm btn-secondary" type="button" data-visionneuse-fermer title="Fermer">{% icon "x" size=14 %}<span class="sr-only">Fermer</span></button>
+      </div>
+      <iframe title="Aperçu du document" data-visionneuse-cadre></iframe>
+    </dialog>
+    <script src="{% static 'js/visionneuse.js' %}" defer></script>
+    <script src="{% static 'js/listes.js' %}" defer></script>
     <footer class="foot">© {% now "Y" %} {{ parametres.nom_plateforme }}{% if parametres.slogan %} - {{ parametres.slogan }}{% endif %}</footer>
   </div>
 </div>
@@ -152,6 +201,13 @@
   if (btn) btn.addEventListener("click", function () { set(true); });
   document.querySelectorAll("[data-nav-close]").forEach(function (el) { el.addEventListener("click", function () { set(false); }); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") set(false); });
+})();
+/* Menu du profil (angle haut droit) : se ferme au clic à l'extérieur ou avec Échap */
+(function () {
+  var m = document.querySelector("[data-menu-profil]");
+  if (!m) return;
+  document.addEventListener("click", function (e) { if (m.open && !m.contains(e.target)) m.open = false; });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && m.open) { m.open = false; m.querySelector("summary").focus(); } });
 })();
 /* Formulaires de compte : n'afficher que les champs du rôle choisi (apprenant / formateur) */
 document.querySelectorAll("[data-choix-role]").forEach(function (choix) {

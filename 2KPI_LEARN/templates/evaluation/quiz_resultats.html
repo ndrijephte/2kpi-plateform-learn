@@ -22,7 +22,7 @@
     <tr>
       <td><div class="list-item" style="padding:0;border:0">{% avatar i.apprenant %}<span class="grow"><strong>{{ i.apprenant.get_full_name|default:i.apprenant.username }}</strong></span></div></td>
       <td>{{ i.promotion.nom }}</td>
-      <td class="num">{% if i.meilleur is not None %}<span class="pill {% if i.meilleur >= 10 %}pill-ok{% else %}pill-ko{% endif %}">{{ i.meilleur|floatformat:1 }}/20</span>{% else %}<span class="pill">Non passé</span>{% endif %}</td>
+      <td class="num">{% if i.meilleur is not None %}<span class="voyant {% if i.meilleur >= 10 %}voyant-ok{% else %}voyant-ko{% endif %}">{{ i.meilleur|floatformat:1 }}/20</span>{% else %}<span class="pill">Non passé</span>{% endif %}</td>
       <td class="num">{{ i.nb }}</td>
       <td>{{ i.derniere|date:"d/m/Y H:i"|default:"—" }}</td>
     </tr>

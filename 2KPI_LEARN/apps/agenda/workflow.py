@@ -479,6 +479,9 @@ def etat_admission(insc):
     `pret` : la confirmation peut se faire (elle est alors automatique, voir confirmer_si_pret)."""
     from apps.evaluation.grille import OK, etats_prerequis
     manquants = [p for p, statut in etats_prerequis(insc) if p.obligatoire and statut != OK]
+    declares = {pi.prerequis_id: pi for pi in insc.prerequis.all() if pi.etape == "attente"}
+    for p in manquants:  # déclaration de l'apprenant en attente de vérification
+        p.declaration = declares.get(p.pk)
     paiement = insc.paiement != insc.Paiement.EN_ATTENTE
     session = insc.promotion is not None and insc.promotion.statut in Promotion.STATUTS_ADMISSION
     return {"paiement": paiement, "manquants": manquants, "session": session,

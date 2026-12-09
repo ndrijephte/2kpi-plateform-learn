@@ -281,8 +281,9 @@ class _CriteresFormSet(_LignesFormSet):
 
 
 PrerequisFormSet = inlineformset_factory(
-    Formation, PrerequisFormation, formset=_LignesFormSet, fields=["libelle", "obligatoire", "ordre"],
-    extra=3, can_delete=True, labels={"libelle": "Prérequis", "obligatoire": "Obligatoire"})
+    Formation, PrerequisFormation, formset=_LignesFormSet, fields=["libelle", "obligatoire", "justificatif", "aide", "ordre"],
+    extra=3, can_delete=True, labels={"libelle": "Prérequis", "obligatoire": "Obligatoire", "justificatif": "Preuve",
+                                      "aide": "Comment le remplir"})
 CriteresFormSet = inlineformset_factory(
     Formation, CritereEvaluation, formset=_CriteresFormSet, fields=["libelle", "poids", "ordre"],
     extra=3, can_delete=True, labels={"libelle": "Critère", "poids": "Poids (%)"})

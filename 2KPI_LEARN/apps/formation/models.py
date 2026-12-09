@@ -93,7 +93,8 @@ class Formation(models.Model):
                     ObjectifSeance.objects.bulk_create(ObjectifSeance(seance=s, libelle=o.libelle, ordre=o.ordre)
                                                        for o in objectifs)
             PrerequisFormation.objects.bulk_create(
-                PrerequisFormation(formation=copie, libelle=p.libelle, obligatoire=p.obligatoire, ordre=p.ordre)
+                PrerequisFormation(formation=copie, libelle=p.libelle, obligatoire=p.obligatoire, aide=p.aide,
+                                   justificatif=p.justificatif, ordre=p.ordre)
                 for p in self.prerequis.all())
             CritereEvaluation.objects.bulk_create(
                 CritereEvaluation(formation=copie, libelle=c.libelle, poids=c.poids, ordre=c.ordre)
@@ -306,6 +307,10 @@ class PrerequisFormation(models.Model):
     formation = models.ForeignKey(Formation, on_delete=models.CASCADE, related_name="prerequis")
     libelle = models.CharField("Prérequis", max_length=200)
     obligatoire = models.BooleanField("Obligatoire avant confirmation", default=False)
+    aide = models.CharField("Comment le remplir", max_length=300, blank=True,
+                            help_text="Lien, démarche ou conseil affiché à l'apprenant.")
+    justificatif = models.BooleanField("Preuve demandée", default=False,
+                                       help_text="L'apprenant joint une capture ou un document en le déclarant.")
     ordre = models.PositiveSmallIntegerField(default=0)
 
     class Meta:

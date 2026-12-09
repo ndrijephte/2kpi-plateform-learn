@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Prérequis à vérifier - {{ site_nom }}{% endblock %}
+{% block crumbs %}{% icon "list-checks" size=16 %}<span>Prérequis</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">{% icon "briefcase" size=14 %} {% if est_admin %}Pédagogie{% else %}Espace formateur{% endif %}</span>
+    <h1>Prérequis déclarés</h1>
+  </div>
+  <span class="info-bulle" tabindex="0" data-info="Les apprenants déclarent leurs prérequis. Valide-les ou renvoie-les avec un motif : l'apprenant est prévenu, et l'inscription se confirme d'elle-même quand paiement et prérequis obligatoires sont en règle.">{% icon "info" size=16 %}</span>
+</div>
+<nav class="tabs" aria-label="Affichage">
+  <a href="?vue=attente" {% if vue == "attente" %}class="on"{% endif %}>{% icon "clock" size=14 %} À vérifier {% if nb_attente %}<span class="badge">{{ nb_attente }}</span>{% endif %}</a>
+  <a href="?vue=traites" {% if vue != "attente" %}class="on"{% endif %}>{% icon "history" size=14 %} Traités</a>
+</nav>
+<div data-liste="prerequis-{{ vue }}">
+  {% include "partials/barre_liste.html" with filtres="session:Session,prerequis:Prérequis" placeholder="Apprenant…" total=declarations|length %}
+  <div class="card table-wrap">
+  <table class="tbl">
+    <thead><tr><th>Apprenant</th><th>Prérequis</th><th>Déclaration</th><th>{% if vue == "attente" %}Décision{% else %}État{% endif %}</th></tr></thead>
+    <tbody>
+    {% for d in declarations %}{% with a=d.inscription.apprenant %}
+      <tr data-item data-f-session="{{ d.inscription.promotion.nom }}" data-f-prerequis="{{ d.prerequis.libelle }}">
+        <td><div class="cellule-titre">{% avatar a %}<div><strong>{{ a.get_full_name|default:a.username }}</strong><small class="muted">{{ d.inscription.promotion.nom }}</small></div></div></td>
+        <td><strong>{{ d.prerequis.libelle }}</strong>{% if d.prerequis.obligatoire %} <span class="pill" title="Obligatoire">{% icon "lock" size=11 %}</span>{% endif %}</td>
+        <td><small class="muted">{% icon "clock" size=12 %} {{ d.declare_le|date:"d/m H:i" }}</small>
+          {% if d.commentaire %}<br><small>« {{ d.commentaire }} »</small>{% endif %}
+          {% if d.justificatif %}<br><a class="btn btn-sm btn-secondary" data-apercu="{{ d.prerequis.libelle }} · {{ a.get_full_name|default:a.username }}" href="{% url 'evaluation:prerequis_justificatif' d.pk %}">{% icon "eye" size=13 %} Preuve</a>{% endif %}</td>
+        <td>{% if vue == "attente" %}
+          <form method="post" class="prq-decision">{% csrf_token %}<input type="hidden" name="declaration" value="{{ d.pk }}">
+            <button class="btn btn-sm" name="decision" value="valider" type="submit" title="Valider">{% icon "check" size=14 %} Valider</button>
+            <details class="report"><summary class="btn btn-sm btn-ghost-danger" title="Renvoyer à l'apprenant">{% icon "rotate-ccw" size=14 %}<span class="sr-only">Renvoyer</span></summary>
+              <div class="prq-refus"><input type="text" name="motif" maxlength="300" placeholder="Motif (ce qui manque)">
+                <button class="btn btn-sm btn-ghost-danger" name="decision" value="refuser" type="submit">Renvoyer</button></div></details>
+          </form>
+          {% else %}
+          <span class="voyant {% if d.etape == 'valide' %}voyant-ok{% else %}voyant-ko{% endif %}" title="{{ d.motif_refus }}">{% if d.etape == 'valide' %}Validé{% else %}Renvoyé{% endif %}</span>
+          <small class="muted">{{ d.verifie_par.get_full_name|default:d.verifie_par.username|default:"" }} · {{ d.verifie_le|date:"d/m" }}</small>
+          {% endif %}</td>
+      </tr>
+    {% endwith %}{% empty %}
+      <tr><td colspan="4"><div class="empty"><span class="ico-tile done">{% icon "check-check" %}</span><strong>{% if vue == "attente" %}Rien à vérifier{% else %}Aucune décision pour l'instant{% endif %}</strong></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun résultat pour ces filtres.</p>
+  </div>
+</div>
+{% endblock %}

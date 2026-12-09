@@ -32,19 +32,17 @@
       {{ lib }} <small>({% if val == "admin" %}{{ compte.admin }}{% elif val == "formateur" %}{{ compte.formateur }}{% else %}{{ compte.apprenant }}{% endif %})</small></a>
     {% endfor %}
   </nav>
-  <form method="get" role="search">
-    {% if filtre %}<input type="hidden" name="role" value="{{ filtre }}">{% endif %}
-    <input type="text" name="q" value="{{ q }}" placeholder="Nom, identifiant, e-mail…" aria-label="Rechercher">
-    <button class="btn btn-secondary btn-sm" type="submit">Rechercher</button>
-  </form>
 </div>
 
-<div class="table-wrap">
+<div data-liste="utilisateurs">
+{% include "partials/barre_liste.html" with filtres="session:Session,compte:Compte" placeholder="Nom, identifiant, e-mail…" total=lignes|length %}
+<div class="card table-wrap">
 <table class="tbl">
   <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Promotion(s)</th><th>Compte</th></tr></thead>
   <tbody>
   {% for l in lignes %}{% with u=l.u %}
-    <tr {% if not u.is_active %}class="statut-annule"{% endif %}>
+    <tr data-item {% if not u.is_active %}class="statut-annule"{% endif %} data-f-compte="{% if not u.is_active %}Désactivé{% elif l.blocage %}Sans accès aux cours{% else %}Actif{% endif %}"
+        data-f-session="{% if l.role == 'apprenant' %}{{ l.promotion.nom|default:'Sans session' }}{% elif l.role == 'formateur' %}{% for p, r in l.encadrees %}{{ p.nom }}{% if not forloop.last %}|{% endif %}{% empty %}Sans session{% endfor %}{% endif %}">
       <td><div class="list-item" style="padding:0;border:0">
         {% avatar u %}
         <span class="grow"><a href="{% url 'comptes:utilisateur_editer' u.pk %}"><strong>{{ u.get_full_name|default:u.username }}</strong></a><small>{{ u.username }} · {{ u.email|default:"sans e-mail" }}</small></span>
@@ -80,7 +78,7 @@
         <form method="post" action="{% url 'comptes:utilisateur_modifier' u.pk %}">{% csrf_token %}
           <input type="hidden" name="action" value="activer"><input type="hidden" name="retour" value="{{ request.GET.urlencode }}">
           <div class="actions"><a class="btn btn-sm btn-secondary" href="{% url 'comptes:utilisateur_editer' u.pk %}" title="Modifier toutes les informations">{% icon "pencil" size=14 %} Modifier</a>
-          {% if u == user %}<span class="pill pill-ok">Toi</span>
+          {% if u == user %}<span class="pill">{% icon "user" size=12 %} Toi</span>
           {% elif u.is_active %}<button class="btn btn-sm btn-secondary" type="submit" title="Désactiver le compte">{% icon "ban" size=14 %} Désactiver</button>
           {% else %}<button class="btn btn-sm btn-secondary" type="submit">{% icon "rotate-ccw" size=14 %} Réactiver</button>{% endif %}</div>
         </form>
@@ -91,5 +89,7 @@
   {% endfor %}
   </tbody>
 </table>
+<p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun compte pour ces filtres.</p>
+</div>
 </div>
 {% endblock %}

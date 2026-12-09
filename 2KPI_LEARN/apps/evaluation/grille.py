@@ -105,3 +105,82 @@ def enregistrer_notes(inscription, notes):
         else:
             NoteCritere.objects.update_or_create(inscription=inscription, critere_id=cid,
                                                  defaults={"note_sur_20": note})
+
+
+# ---------- Prérequis déclarés par l'apprenant, vérifiés par l'équipe ----------
+
+def lignes_prerequis(inscription):
+    """[(PrerequisFormation, PrerequisInscription | None)] pour l'affichage apprenant / équipe."""
+    if inscription is None:
+        return []
+    faits = {pi.prerequis_id: pi for pi in inscription.prerequis.select_related("verifie_par")}
+    return [(p, faits.get(p.pk)) for p in inscription.formation.prerequis.all()]
+
+
+def verificateurs(inscription):
+    """Qui valide les prérequis : formateur référent et formateurs affectés à la session ;
+    l'administration si la session n'a encore aucun formateur."""
+    promo = inscription.promotion
+    if promo is None:
+        return []
+    gens = {promo.formateur} if promo.formateur_id else set()
+    gens |= {a.formateur for a in promo.affectations.select_related("formateur")}
+    return [u for u in gens if u and u.is_active]
+
+
+def peut_verifier(user, inscription):
+    from apps.core.permissions import ADMIN, promotions_visibles, role_de
+    if role_de(user) == ADMIN:
+        return True
+    return bool(inscription.promotion_id) and promotions_visibles(user).filter(pk=inscription.promotion_id).exists()
+
+
+@transaction.atomic
+def declarer(inscription, prerequis, commentaire="", fichier=None):
+    """L'apprenant indique qu'il remplit un prérequis : il passe « en vérification » et l'équipe est prévenue."""
+    from django.urls import reverse
+    from django.utils import timezone
+    from apps.agenda.models import Notification
+    from apps.agenda.services import notifier
+    pi, _ = PrerequisInscription.objects.get_or_create(inscription=inscription, prerequis=prerequis)
+    if pi.statut == OK:
+        return pi
+    if fichier:
+        if pi.justificatif:
+            pi.justificatif.storage.delete(pi.justificatif.name)
+        pi.justificatif = fichier
+    pi.statut = PrerequisInscription.Statut.EN_COURS
+    pi.commentaire, pi.declare_le, pi.motif_refus = commentaire[:300], timezone.now(), ""
+    pi.save()
+    nom = inscription.apprenant.get_full_name() or inscription.apprenant.username
+    titre = f"Prérequis à vérifier : {nom}"
+    message = f"« {prerequis.libelle} » déclaré rempli" + (f" - {pi.commentaire}" if pi.commentaire else "") + "."
+    lien = reverse("evaluation:prerequis_a_verifier")
+    cibles = verificateurs(inscription)
+    if cibles:
+        notifier(cibles, titre=titre, message=message, type=Notification.Type.INFO, lien=lien, envoyer_email=False)
+    else:
+        from apps.comptes.services import notifier_admins
+        notifier_admins(titre, message, lien=lien)
+    return pi
+
+
+@transaction.atomic
+def verifier(pi, par, valide, motif=""):
+    """Décision sur une déclaration : validé (« OK », confirmation automatique possible) ou à reprendre."""
+    from django.urls import reverse
+    from django.utils import timezone
+    from apps.agenda.models import Notification
+    from apps.agenda.services import notifier
+    from apps.agenda.workflow import confirmer_si_pret
+    pi.verifie_par, pi.verifie_le = par, timezone.now()
+    if valide:
+        pi.statut, pi.motif_refus = OK, ""
+    else:
+        pi.statut, pi.motif_refus = PrerequisInscription.Statut.A_FAIRE, (motif or "Déclaration à compléter")[:300]
+    pi.save()
+    notifier([pi.inscription.apprenant],
+             titre=f"Prérequis {'validé' if valide else 'à reprendre'} : {pi.prerequis.libelle}",
+             message="C'est en règle." if valide else f"Motif : {pi.motif_refus}",
+             type=Notification.Type.INFO, expediteur=par, lien=reverse("comptes:mes_prerequis"))
+    return confirmer_si_pret(pi.inscription, par) if valide else False

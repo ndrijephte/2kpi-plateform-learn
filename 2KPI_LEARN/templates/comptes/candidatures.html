@@ -88,7 +88,7 @@
   <ul class="adm-checklist">
     <li class="{% if i.admission.paiement %}ok{% else %}ko{% endif %}">
       <span class="adm-point">{% icon "wallet" size=16 %} Paiement</span>
-      {% if i.admission.paiement %}<span class="pill pill-ok">{% icon "check" size=12 %} {{ i.get_paiement_display }}</span>
+      {% if i.admission.paiement %}<span class="voyant voyant-ok">{{ i.get_paiement_display }}</span>
       {% else %}
       <form method="post" class="adm-boutons">{% csrf_token %}<input type="hidden" name="action" value="paiement"><input type="hidden" name="inscription" value="{{ i.pk }}">
         <button class="btn btn-sm" name="paiement" value="recu" type="submit">{% icon "check" size=13 %} Reçu</button>
@@ -99,13 +99,15 @@
       <span class="adm-point">{% icon "list-checks" size=16 %} Prérequis</span>
       {% for p in i.admission.manquants %}
       <form method="post" class="adm-boutons">{% csrf_token %}<input type="hidden" name="action" value="prerequis"><input type="hidden" name="inscription" value="{{ i.pk }}"><input type="hidden" name="prerequis" value="{{ p.pk }}">
-        <button class="btn btn-sm btn-secondary" type="submit" title="Marquer « OK »">{% icon "check" size=13 %} {{ p.libelle }}</button>
+        {% if p.declaration %}<button class="btn btn-sm" type="submit" title="Déclaré par l'apprenant le {{ p.declaration.declare_le|date:'d/m' }}{% if p.declaration.commentaire %} : « {{ p.declaration.commentaire }} »{% endif %} - valider">{% icon "user-check" size=13 %} {{ p.libelle }}</button>
+        {% if p.declaration.justificatif %}<a class="btn btn-sm btn-secondary" data-apercu="{{ p.libelle }}" href="{% url 'evaluation:prerequis_justificatif' p.declaration.pk %}" title="Voir la preuve">{% icon "eye" size=13 %}<span class="sr-only">Preuve</span></a>{% endif %}
+        {% else %}<button class="btn btn-sm btn-secondary" type="submit" title="Pas encore déclaré par l'apprenant - marquer « OK »">{% icon "check" size=13 %} {{ p.libelle }}</button>{% endif %}
       </form>
-      {% empty %}<span class="pill pill-ok">{% icon "check" size=12 %} En règle</span>{% endfor %}
+      {% empty %}<span class="voyant voyant-ok">En règle</span>{% endfor %}
     </li>
     <li class="{% if i.admission.compte_active %}ok{% else %}attente{% endif %}">
       <span class="adm-point">{% icon "user" size=16 %} Compte</span>
-      {% if i.admission.compte_active %}<span class="pill pill-ok">{% icon "check" size=12 %} Activé</span>
+      {% if i.admission.compte_active %}<span class="voyant voyant-ok">Activé</span>
       {% else %}
       <form method="post" class="adm-boutons">{% csrf_token %}<input type="hidden" name="action" value="inviter"><input type="hidden" name="inscription" value="{{ i.pk }}">
         <span class="pill" title="L'apprenant n'a pas encore choisi son mot de passe">{% icon "mail" size=12 %} Invité</span>
@@ -120,27 +122,33 @@
 
 {% elif etape == "confirmees" %}
 <p class="aide-etape">{% icon "play" size=14 %} Elles passent « en cours » d'elles-mêmes au démarrage de la session.</p>
+<div data-liste="admissions-confirmees">
+{% include "partials/barre_liste.html" with filtres="session:Session" placeholder="Apprenant…" total=inscriptions|length %}
 <div class="card table-wrap">
   <table class="tbl">
     <thead><tr><th>Apprenant</th><th>Session</th><th>{% icon "calendar-days" size=14 %} Démarrage</th><th>{% icon "wallet" size=14 %} Paiement</th></tr></thead>
     <tbody>{% for i in inscriptions %}
-      <tr><td><a href="{% url 'comptes:utilisateur_editer' i.apprenant.pk %}"><strong>{{ i.apprenant.get_full_name|default:i.apprenant.username }}</strong></a></td>
+      <tr data-item data-f-session="{{ i.promotion.nom }}"><td><a href="{% url 'comptes:utilisateur_editer' i.apprenant.pk %}"><strong>{{ i.apprenant.get_full_name|default:i.apprenant.username }}</strong></a></td>
         <td><a href="{% url 'agenda:pilotage' i.promotion.pk %}">{{ i.promotion.nom }}</a></td>
         <td>{{ i.promotion.date_debut|date:"d/m/Y" }}</td>
-        <td><span class="pill pill-ok">{{ i.get_paiement_display }}</span></td></tr>
+        <td><span class="voyant voyant-ok">{{ i.get_paiement_display }}</span></td></tr>
     {% empty %}<tr><td colspan="4"><div class="empty"><span class="ico-tile">{% icon "circle-check" %}</span><strong>Aucune inscription confirmée en attente de démarrage</strong></div></td></tr>{% endfor %}
     </tbody>
   </table>
+  <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun résultat pour ces filtres.</p>
+</div>
 </div>
 
 {% elif etape == "historique" %}
+<div data-liste="admissions-historique">
+{% include "partials/barre_liste.html" with filtres="decision:Décision" placeholder="Nom, e-mail…" total=candidatures|length %}
 <div class="card table-wrap">
   <table class="tbl">
     <thead><tr><th>Demande</th><th>Session</th><th>Décision</th><th></th></tr></thead>
     <tbody>{% for c in candidatures %}
-      <tr><td><strong>{{ c.nom_complet }}</strong><br><small class="muted">{{ c.email }}</small></td>
+      <tr data-item data-f-decision="{{ c.get_statut_display }}"><td><strong>{{ c.nom_complet }}</strong><br><small class="muted">{{ c.email }}</small></td>
         <td>{{ c.promotion.nom|default:c.session_libelle|default:"—" }}</td>
-        <td><span class="pill {% if c.statut == 'acceptee' %}pill-ok{% else %}pill-ko{% endif %}">{{ c.get_statut_display }}</span>
+        <td><span class="voyant {% if c.statut == 'acceptee' %}voyant-ok{% else %}voyant-ko{% endif %}">{{ c.get_statut_display }}</span>
           <small class="muted">{{ c.traitee_le|date:"d/m/Y" }}{% if c.traitee_par %} · {{ c.traitee_par.get_full_name|default:c.traitee_par.username }}{% endif %}</small>
           {% if c.motif_refus %}<br><small class="muted" title="Motif">{% icon "ban" size=12 %} {{ c.motif_refus }}</small>{% endif %}</td>
         <td>{% if c.statut == "acceptee" and c.utilisateur and not c.utilisateur.has_usable_password %}
@@ -149,6 +157,8 @@
     {% empty %}<tr><td colspan="4"><div class="empty"><span class="ico-tile">{% icon "history" %}</span><strong>Aucune décision pour l'instant</strong></div></td></tr>{% endfor %}
     </tbody>
   </table>
+  <p class="liste-vide" data-liste-vide hidden>{% icon "filter" size=16 %} Aucun résultat pour ces filtres.</p>
+</div>
 </div>
 
 {% else %}
@@ -156,7 +166,7 @@
 {% for g in interets_par_formation %}
 <div class="card">
   <div class="card-head"><h2 class="section-title">{% icon "layers" size=18 %} {{ g.formation.titre }}</h2>
-    <span class="pill {% if g.en_attente %}pill-warn{% endif %}">{{ g.en_attente|length }} en attente</span></div>
+    <span class="voyant {% if g.en_attente %}voyant-warn{% else %}voyant-ok{% endif %}">{{ g.en_attente|length }} en attente</span></div>
   <div class="table-wrap">
   <table class="tbl">
     <thead><tr><th>Personne</th><th>Profil</th><th>Contact</th><th>Inscrite le</th><th>Statut</th></tr></thead>
@@ -165,7 +175,7 @@
         <td>{{ i.get_categorie_display }}{% if i.structure %}<br><small class="muted">{{ i.structure }}</small>{% endif %}</td>
         <td><a href="mailto:{{ i.email }}">{{ i.email }}</a><br><small class="muted">{{ i.telephone }}</small></td>
         <td>{{ i.date|date:"d/m/Y" }}</td>
-        <td>{% if i.prevenu_le %}<span class="pill pill-ok">Prévenue le {{ i.prevenu_le|date:"d/m" }}</span>{% else %}<span class="pill">En attente</span>{% endif %}</td></tr>
+        <td>{% if i.prevenu_le %}<span class="voyant voyant-ok">Prévenue le {{ i.prevenu_le|date:"d/m" }}</span>{% else %}<span class="pill">En attente</span>{% endif %}</td></tr>
     {% endfor %}</tbody>
   </table>
   </div>

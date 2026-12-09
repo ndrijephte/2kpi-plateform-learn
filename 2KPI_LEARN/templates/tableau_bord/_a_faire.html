@@ -9,7 +9,7 @@
     <li><a class="list-item" href="{{ t.url }}">
       <span class="ico-tile{% if t.urgent %} coral{% endif %}">{% icon t.icone size=18 %}</span>
       <span class="grow"><strong>{{ t.titre }}</strong><small>{{ t.detail }}</small></span>
-      {% if t.urgent %}<span class="pill pill-ko">Urgent</span>{% endif %}
+      {% if t.urgent %}<span class="voyant voyant-ko">Urgent</span>{% endif %}
       <span class="chev">{% icon "chevron-right" size=18 %}</span></a></li>
     {% endfor %}
   </ul>
