@@ -704,3 +704,11 @@ select{max-width:100%}
 .page-head form{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
 .toolbar>*{min-width:0;max-width:100%}
 .toolbar form{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+
+/* Paramètres : import d'un classeur Excel */
+.etapes-import{margin:0 0 14px;padding-left:1.2rem;color:var(--soft);font-size:.88rem;display:grid;gap:4px}
+.etapes-import a{font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.lead-import{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px;font-size:1.02rem}
+.import-erreurs{border-color:var(--red);background:var(--red-50)}
+.import-erreurs .section-title{color:var(--red)}
+.import-erreurs .tbl{background:var(--surface)}

@@ -3,7 +3,7 @@
 {% block title %}Paramètres - {{ formation.titre }}{% endblock %}
 {% block crumbs %}{% include "parametres/_fil.html" %}{% endblock %}
 {% block content %}
-{% include "parametres/_tete.html" with titre_page=formation.titre sous_titre="Modules de la formation : clique sur un module pour paramétrer ses séances et compétences." %}
+{% include "parametres/_tete.html" with titre_page=formation.titre sous_titre="Modules de la formation : clique sur un module pour paramétrer ses séances et compétences, ou modifie tout d'un coup dans Excel (Exporter, puis Importer)." actions_tpl="parametres/_actions_formation.html" %}
 <div class="grid-2">
   <div>
     <div class="table-wrap">

@@ -3,30 +3,46 @@
 {% block title %}Paramètres - Formations{% endblock %}
 {% block crumbs %}{% include "parametres/_fil.html" %}{% endblock %}
 {% block content %}
-{% include "parametres/_tete.html" with titre_page="Formations & séances" sous_titre="Catalogue : formations, modules, séances (créneaux) et compétences." %}
+{% include "parametres/_tete.html" with titre_page="Formations & séances" sous_titre="Catalogue : formations, modules, séances (créneaux) et compétences. Le plus rapide : remplir un classeur Excel et l'importer." %}
 <div class="grid-2">
   <div class="table-wrap">
     <table class="tbl">
-      <thead><tr><th>Formation</th><th class="num">Modules</th><th class="num">Sessions</th><th>État</th><th></th></tr></thead>
+      <thead><tr><th>Formation</th><th class="num">Modules</th><th class="num">Séances</th><th class="num">Sessions</th><th>État</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {% for f in formations %}
         <tr>
           <td><a href="{% url 'core:formation' f.pk %}"><strong>{{ f.titre }}</strong></a><br><small class="muted">{{ f.slug }}</small></td>
-          <td class="num">{{ f.nb_modules }}</td><td class="num">{{ f.nb_promos }}</td>
+          <td class="num">{{ f.nb_modules }}</td><td class="num">{{ f.nb_seances }}</td><td class="num">{{ f.nb_promos }}</td>
           <td>{% if f.active %}<span class="pill pill-ok">Active</span>{% else %}<span class="pill">Inactive</span>{% endif %}</td>
           <td><div class="actions"><a class="btn btn-sm btn-secondary" href="{% url 'core:formation' f.pk %}">{% icon "sliders" size=14 %} Paramétrer</a>
+            <a class="btn btn-sm btn-secondary" href="{% url 'core:formation_excel' f.pk %}" title="Exporter en Excel">{% icon "sheet" size=14 %}<span class="sr-only">Exporter « {{ f.titre }} » en Excel</span></a>
             {% include "partials/supprimer.html" with modele="formation" pk=f.pk next=request.path quoi=f.titre %}</div></td>
         </tr>
-      {% empty %}<tr><td colspan="5"><div class="empty"><strong>Aucune formation</strong></div></td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="6"><div class="empty"><strong>Aucune formation</strong>Importe un classeur ou crée la première avec le formulaire.</div></td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
-  <div class="card">
-    <h2 class="section-title">{% icon "plus" size=18 %} Nouvelle formation</h2>
-    <form method="post">{% csrf_token %}
-      {% include "partials/form_fields.html" %}
-      <button class="btn" type="submit">{% icon "plus" size=16 %} Créer</button>
-    </form>
+  <div>
+    <div class="card" id="import">
+      <h2 class="section-title">{% icon "sheet" size=18 %} Importer un classeur Excel</h2>
+      <p class="muted"><small>Une formation complète en un fichier : modules, séances (créneaux et objectifs), compétences, prérequis et grille. Un aperçu s'affiche avant tout enregistrement.</small></p>
+      <ol class="etapes-import">
+        <li><a href="{% url 'core:formation_modele' %}">{% icon "download" size=14 %} Télécharger le modèle vierge</a>, ou exporter une formation existante ({% icon "sheet" size=12 %}) pour la modifier.</li>
+        <li>Le remplir dans Excel, LibreOffice ou Google Sheets (format .xlsx).</li>
+        <li>L'envoyer ci-dessous, vérifier l'aperçu, confirmer.</li>
+      </ol>
+      <form method="post" action="{% url 'core:formations_import' %}" enctype="multipart/form-data" class="stack-sm">{% csrf_token %}
+        {% include "partials/form_fields.html" with form=import_form %}
+        <button class="btn" type="submit">{% icon "upload" size=16 %} Voir l'aperçu</button>
+      </form>
+    </div>
+    <details class="card panel" {% if form.errors %}open{% endif %}>
+      <summary class="card-head" style="margin:0"><h2 class="section-title">{% icon "plus" size=18 %} Nouvelle formation (saisie)</h2><span class="chev">{% icon "chevron-right" size=18 %}</span></summary>
+      <form method="post">{% csrf_token %}
+        {% include "partials/form_fields.html" %}
+        <button class="btn" type="submit">{% icon "plus" size=16 %} Créer</button>
+      </form>
+    </details>
   </div>
 </div>
 {% endblock %}

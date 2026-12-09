@@ -5,6 +5,7 @@
     <h1>{{ titre_page }}</h1>
     {% if sous_titre %}<p class="muted">{{ sous_titre }}</p>{% endif %}
   </div>
+  {% if actions_tpl %}<div class="actions">{% include actions_tpl %}</div>{% endif %}
 </div>
 <nav class="tabs" aria-label="Rubriques de paramétrage">
   <a href="{% url 'core:section' 'identite' %}" {% if section == "identite" %}class="on"{% endif %}>{% icon "globe" size=14 %} Identité &amp; logo</a>

@@ -122,6 +122,32 @@ Les formateurs voient cette page **en lecture seule** (l'état de leurs modules)
 
 ---
 
+## 2 ter ½. Paramétrer une formation en un fichier Excel
+
+**Paramètres › Formations & séances** : au lieu de saisir modules, séances et compétences un par un,
+remplis un classeur et importe-le.
+
+1. **Télécharger le modèle vierge**, ou exporter une formation existante (icône tableur, ou bouton
+   *Exporter en Excel* sur la page de la formation) pour la modifier.
+2. Remplir les onglets : *Formation* (le titre suffit), *Modules*, *Séances* (une ligne par séance :
+   module, n°, thème, semaine, jour, heure, durée, mode, lieu, objectifs), *Compétences*, *Prérequis*,
+   *Grille d'évaluation*. Listes déroulantes et bulles d'aide sur les en-têtes ; l'onglet
+   *Mode d'emploi* résume les règles. Objectifs : un par ligne (Alt+Entrée) ou séparés par « ; ».
+3. **Importer** : un aperçu affiche ce qui sera ajouté, modifié ou retiré, et les erreurs ligne par
+   ligne. Rien n'est enregistré avant **Confirmer l'import**.
+
+Réimporter un classeur exporté met à jour la formation sans doublon (formation reconnue par son
+identifiant, modules et compétences par leur code, séances par module + n°). Rien n'est supprimé, sauf
+si tu coches « Retirer ce qui n'est plus dans le classeur » ; ce qui porte déjà des données
+d'apprenants est toujours conservé. Les sessions déjà planifiées prennent les nouveaux créneaux via
+« Appliquer le paramétrage » dans leur planning.
+
+Autres raccourcis : **Dupliquer** une formation (copie inactive : modules, séances, objectifs,
+compétences, prérequis, grille) ; à l'ajout d'un module, **Séances à créer** génère d'emblée ses
+séances avec les créneaux du module précédent.
+
+---
+
 ## 2 ter bis. Lancer une session et la publier sur le site
 
 Dans l'application, une **session** (appelée « promotion » dans l'admin Django) est un groupe

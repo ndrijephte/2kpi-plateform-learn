@@ -1,9 +1,10 @@
 """Espace Paramètres : tout le paramétrage de la plateforme, réservé à l'admin."""
+import base64
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count
 from django.db.models.deletion import ProtectedError
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -11,8 +12,9 @@ from apps.agenda.models import Indisponibilite
 from apps.formation.models import Competence, Formation, Module, Seance
 from apps.evaluation.gift import importer_gift
 from apps.evaluation.models import Question, Quiz
+from . import classeur
 from .forms import (AIDE_TYPES, SECTIONS, CompetenceForm, CriteresFormSet, FormationForm, GiftForm,
-                    IndisponibiliteForm, ModuleForm, PrerequisFormSet, QuestionForm, QuizForm, SeanceForm,
+                    ImportClasseurForm, IndisponibiliteForm, ModuleForm, PrerequisFormSet, QuestionForm, QuizForm, SeanceForm,
                     choix_formset, parametres_form, verifier_question)
 from .models import Parametres
 from .permissions import admin_requis
@@ -70,11 +72,78 @@ def formations(request):
         f = form.save()
         messages.success(request, f"Formation « {f.titre} » créée.")
         return redirect("core:formation", pk=f.pk)
+    return _page_formations(request, form, ImportClasseurForm())
+
+
+def _page_formations(request, form, import_form):
     liste = Formation.objects.annotate(nb_modules=Count("modules", distinct=True),
+                                       nb_seances=Count("modules__seances", distinct=True),
                                        nb_promos=Count("promotions", distinct=True)).order_by("titre")
     return render(request, "parametres/formations.html",
-                  {"formations": liste, "form": form, "section": "formations",
+                  {"formations": liste, "form": form, "import_form": import_form, "section": "formations",
                    "fil": _fil(("Formations & séances", None))})
+
+
+# ---------- Classeur Excel : export, modèle vierge, import (aperçu puis confirmation), duplication ----------
+
+IMPORT_EN_ATTENTE = "import_classeur"
+
+
+@admin_requis
+def formation_excel(request, pk=None):
+    f = get_object_or_404(Formation, pk=pk) if pk else None
+    reponse = HttpResponse(classeur.exporter(f), content_type=classeur.TYPE_MIME)
+    reponse["Content-Disposition"] = f'attachment; filename="{classeur.nom_fichier(f)}"'
+    return reponse
+
+
+@admin_requis
+def formations_import(request):
+    """1er envoi : simulation et aperçu (le fichier attend en session). « confirmer » : application."""
+    if request.method != "POST":
+        return redirect("core:formations")
+    action = request.POST.get("action")
+    if action == "annuler":
+        request.session.pop(IMPORT_EN_ATTENTE, None)
+        messages.info(request, "Import annulé : rien n'a été modifié.")
+        return redirect("core:formations")
+    if action == "confirmer":
+        attente = request.session.get(IMPORT_EN_ATTENTE)
+        if not attente:
+            messages.error(request, "Aperçu expiré : renvoie le classeur.")
+            return redirect("core:formations")
+        rapport = classeur.importer(base64.b64decode(attente["contenu"]), attente["retirer"], appliquer=True)
+        if rapport.applique:
+            request.session.pop(IMPORT_EN_ATTENTE, None)
+            messages.success(request, f"Classeur importé : formation « {rapport.titre} » "
+                                      f"{'créée' if rapport.creation else 'mise à jour'}.")
+            return redirect("core:formation", pk=rapport.formation_id)
+        nom, retirer = attente["nom"], attente["retirer"]  # données modifiées entre-temps : nouvel aperçu
+    else:
+        import_form = ImportClasseurForm(request.POST, request.FILES)
+        if not import_form.is_valid():
+            return _page_formations(request, FormationForm(), import_form)
+        contenu = import_form.cleaned_data["fichier"].read()
+        nom, retirer = import_form.cleaned_data["fichier"].name, import_form.cleaned_data["retirer"]
+        rapport = classeur.importer(contenu, retirer)
+        if rapport.ok:
+            request.session[IMPORT_EN_ATTENTE] = {"contenu": base64.b64encode(contenu).decode(),
+                                                  "nom": nom, "retirer": retirer}
+    return render(request, "parametres/import.html", {
+        "rapport": rapport, "nom_fichier": nom, "retirer": retirer,
+        "import_form": ImportClasseurForm(initial={"retirer": retirer}),
+        "section": "formations",
+        "fil": _fil(("Formations & séances", reverse("core:formations")), ("Import d'un classeur", None))})
+
+
+@admin_requis
+def formation_dupliquer(request, pk):
+    f = get_object_or_404(Formation, pk=pk)
+    if request.method != "POST":
+        return redirect("core:formation", pk=pk)
+    copie = f.dupliquer()
+    messages.success(request, f"Copie « {copie.titre} » créée, inactive et hors catalogue : renomme-la puis ajuste-la.")
+    return redirect("core:formation", pk=copie.pk)
 
 
 @admin_requis
@@ -98,7 +167,8 @@ def formation(request, pk):
                 return redirect("core:formation", pk=f.pk)
         if module_form.is_bound and module_form.is_valid():
             m = module_form.save()
-            messages.success(request, f"Module {m.code} ajouté.")
+            n = m.seances.count()
+            messages.success(request, f"Module {m.code} ajouté" + (f" avec {n} séance(s) à compléter." if n else "."))
             return redirect("core:module", pk=m.pk)
     modules = f.modules.annotate(nb_seances=Count("seances", distinct=True),
                                  nb_competences=Count("competences", distinct=True)).order_by("ordre")

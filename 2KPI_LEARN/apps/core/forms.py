@@ -46,10 +46,48 @@ class FormationForm(forms.ModelForm):
 
 
 class ModuleForm(forms.ModelForm):
+    """Module ; à la création, ses séances peuvent être générées d'emblée (créneaux du module précédent)."""
+    nb_seances = forms.IntegerField(
+        label="Séances à créer", min_value=0, max_value=30, required=False,
+        help_text="Créées d'emblée avec les créneaux (jour, heure, durée, mode, lieu) du module précédent, "
+                  "thèmes et objectifs à compléter ensuite. 0 = aucune.")
+
     class Meta:
         model = Module
         fields = ["code", "titre", "ordre"]
         help_texts = {"ordre": "Sert aussi de semaine par défaut des séances du module."}
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        if self.instance.pk:
+            del self.fields["nb_seances"]
+        else:
+            precedent = self._modele_seances()
+            self.fields["nb_seances"].initial = precedent.seances.count() if precedent else 0
+
+    def _modele_seances(self):
+        """Module dont les créneaux servent de modèle : le précédent (par ordre) qui a des séances."""
+        modules = (Module.objects.filter(formation_id=self.instance.formation_id, seances__isnull=False)
+                   .exclude(pk=self.instance.pk).distinct().order_by("-ordre"))
+        return next((m for m in modules if m.ordre <= (self.instance.ordre or 0)), modules.first())
+
+    def save(self, commit=True):
+        nouveau = self.instance.pk is None
+        modele = self._modele_seances() if nouveau else None
+        module = super().save(commit)
+        n = self.cleaned_data.get("nb_seances") or 0
+        if commit and nouveau and n:
+            creneaux = list(modele.seances.order_by("ordre")) if modele else []
+            seances = []
+            for i in range(n):
+                if creneaux:
+                    c = creneaux[i % len(creneaux)]
+                    seances.append(Seance(module=module, ordre=i + 1, jour=c.jour, heure_debut=c.heure_debut,
+                                          duree_prevue_h=c.duree_prevue_h, mode=c.mode, lieu=c.lieu))
+                else:  # aucun modèle : créneau par défaut, un jour après l'autre
+                    seances.append(Seance(module=module, ordre=i + 1, jour=i % 7))
+            Seance.objects.bulk_create(seances)
+        return module
 
     def clean_code(self):  # unicité (formation, code) : la formation est fixée par la vue
         code = self.cleaned_data["code"].strip().upper()
@@ -236,3 +274,21 @@ PrerequisFormSet = inlineformset_factory(
 CriteresFormSet = inlineformset_factory(
     Formation, CritereEvaluation, formset=_CriteresFormSet, fields=["libelle", "poids", "ordre"],
     extra=3, can_delete=True, labels={"libelle": "Critère", "poids": "Poids (%)"})
+
+
+class ImportClasseurForm(forms.Form):
+    fichier = forms.FileField(label="Classeur Excel (.xlsx)",
+                              widget=forms.ClearableFileInput(attrs={"accept": ".xlsx"}))
+    retirer = forms.BooleanField(
+        label="Retirer ce qui n'est plus dans le classeur", required=False,
+        help_text="Séances, compétences, prérequis et critères absents du fichier sont supprimés, sauf s'ils "
+                  "portent déjà des données d'apprenants. Décoché : le classeur ne fait qu'ajouter et modifier.")
+
+    def clean_fichier(self):
+        from .classeur import TAILLE_MAX
+        f = self.cleaned_data["fichier"]
+        if not f.name.lower().endswith(".xlsx"):
+            raise forms.ValidationError("Format attendu : classeur Excel .xlsx (Fichier › Enregistrer sous › .xlsx).")
+        if f.size > TAILLE_MAX:
+            raise forms.ValidationError("Fichier trop volumineux (2 Mo max).")
+        return f

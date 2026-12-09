@@ -5,6 +5,7 @@ from django.urls import reverse
 from apps.core.models import Parametres
 from apps.core.permissions import GROUPE_ADMIN, appliquer_role
 from apps.core.test_utils import BaseTest
+from apps.formation.models import Formation, Seance
 
 
 class RolesEtMenusTests(BaseTest):
@@ -122,3 +123,145 @@ class EnvoiEmailTests(SimpleTestCase):
             with self.assertRaises(ConnectionRefusedError):
                 m.SmtpAvecRepliBackend().send_messages([self.message()])
             self.assertEqual(m.SmtpAvecRepliBackend(fail_silently=True).send_messages([self.message()]), 0)
+
+
+class ClasseurExcelTests(BaseTest):
+    """Paramétrage d'une formation par classeur Excel : export, aperçu, import, duplication."""
+
+    @staticmethod
+    def classeur(formation=None, seances=(), modules=(), competences=(), grille=()):
+        import io
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Formation"
+        ws.append(["Rubrique", "Valeur"])
+        for cle, valeur in (formation or {}).items():
+            ws.append([cle, valeur])
+        for nom, entetes, lignes in (
+                ("Modules", ["Code *", "Titre *", "Ordre"], modules),
+                ("Séances", ["Module *", "N°", "Thème", "Jour", "Heure", "Durée (h)", "Mode",
+                             "Objectifs d'auto-évaluation"], seances),
+                ("Compétences", ["Module *", "Code *", "Libellé *", "Niveau visé"], competences),
+                ("Grille d'évaluation", ["Critère *", "Poids (%) *"], grille)):
+            f = wb.create_sheet(nom)
+            f.append(entetes)
+            for l in lignes:
+                f.append(list(l))
+        tampon = io.BytesIO()
+        wb.save(tampon)
+        tampon.seek(0)
+        tampon.name = "parametrage.xlsx"
+        return tampon
+
+    def envoyer(self, fichier, **extra):
+        return self.client_de(self.admin).post(reverse("core:formations_import"), {"fichier": fichier, **extra})
+
+    def test_export_reimporte_sans_changement(self):
+        import io
+        from apps.core.classeur import importer
+        r = self.client_de(self.admin).get(reverse("core:formation_excel", args=[self.formation.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("parametrage-formation-geoai-sassandra.xlsx", r["Content-Disposition"])
+        rapport = importer(r.content)
+        self.assertTrue(rapport.ok, rapport.erreurs)
+        self.assertEqual(rapport.nb_changements, 0)
+        self.assertEqual(rapport.bilan["Séances"]["inchanges"], 48)
+        self.assertEqual(self.client_de(self.admin).get(reverse("core:formation_modele")).status_code, 200)
+        from openpyxl import load_workbook
+        noms = load_workbook(io.BytesIO(r.content)).sheetnames
+        self.assertEqual(noms[:3], ["Mode d'emploi", "Formation", "Modules"])
+
+    def test_nouvelle_formation_apercu_puis_confirmation(self):
+        fichier = self.classeur(
+            formation={"Titre *": "Python pour la géomatique", "Domaine": "numérique", "Active": "oui"},
+            modules=[("p1", "Bases de Python", None), ("P2", "Pandas", None)],
+            seances=[("P1", None, "Variables", "mercredi", "8h", "2,5", "présentiel", "Créer une variable; Lire un CSV"),
+                     ("P1", None, "Boucles", "Vendredi", "21:30", None, None, ""),
+                     ("P2", 1, "DataFrames", None, None, None, "Hybride", "Filtrer\nAgréger")],
+            competences=[("P1", "c1.1", "Écrire un script Python", 2)],
+            grille=[("Code", 60), ("Rapport", 40)])
+        r = self.envoyer(fichier)
+        self.assertContains(r, "Nouvelle formation")
+        self.assertContains(r, "Confirmer l'import")
+        self.assertFalse(Formation.objects.filter(titre="Python pour la géomatique").exists())  # simple aperçu
+
+        r = self.client_de(self.admin).post(reverse("core:formations_import"), {"action": "confirmer"})
+        f = Formation.objects.get(titre="Python pour la géomatique")
+        self.assertRedirects(r, reverse("core:formation", args=[f.pk]))
+        self.assertEqual((f.domaine, f.active), ("Numérique", True))
+        self.assertEqual(list(f.modules.values_list("code", "ordre")), [("P1", 1), ("P2", 2)])
+        s1, s2 = f.modules.get(code="P1").seances.order_by("ordre")
+        self.assertEqual((s1.ordre, s1.jour, s1.heure_debut.strftime("%H:%M"), float(s1.duree_prevue_h), s1.mode),
+                         (1, 2, "08:00", 2.5, "presentiel"))
+        self.assertEqual(list(s1.objectifs_seance.values_list("libelle", flat=True)),
+                         ["Créer une variable", "Lire un CSV"])
+        self.assertEqual((s2.ordre, s2.jour, s2.mode), (2, 4, "en_ligne"))  # valeurs par défaut
+        self.assertEqual(f.modules.get(code="P2").seances.get().objectifs_seance.count(), 2)
+        self.assertEqual(f.modules.get(code="P1").competences.get().code, "C1.1")
+        self.assertEqual(f.criteres.count(), 2)
+
+    def test_erreurs_ligne_par_ligne_et_rien_enregistre(self):
+        r = self.envoyer(self.classeur(
+            formation={"Titre *": "Formation fautive"},
+            modules=[("M1", "Un", None)],
+            seances=[("M9", 1, "Orpheline", None, None, None, None, ""),
+                     ("M1", 1, "Mauvaise heure", "Lundi", "25h", None, None, ""),
+                     ("M1", 2, "Mauvais jour", "Lundy", None, None, None, "")],
+            grille=[("Seul critère", 50)]))
+        self.assertContains(r, "erreurs à corriger")
+        self.assertContains(r, "Module M9 introuvable")
+        self.assertContains(r, "Heure « 25h » illisible")
+        self.assertContains(r, "« Lundy » inconnu")
+        self.assertContains(r, "totaliser 100 %")
+        self.assertNotContains(r, "Confirmer l'import")
+        self.assertFalse(Formation.objects.filter(titre="Formation fautive").exists())
+
+    def test_mise_a_jour_et_retrait_des_absents(self):
+        import io
+        from openpyxl import load_workbook
+        from apps.core.classeur import exporter, importer
+        wb = load_workbook(io.BytesIO(exporter(self.formation)))
+        ws = wb["Séances"]
+        ws["C2"] = "Cadrage GéoAI revu"            # M1 séance 1
+        ws.delete_rows(ws.max_row)                # dernière séance (M12 n° 4) retirée du classeur
+        tampon = io.BytesIO()
+        wb.save(tampon)
+        apercu = importer(tampon.getvalue(), retirer_absents=True)
+        self.assertEqual((apercu.bilan["Séances"]["modifies"], apercu.bilan["Séances"]["retires"]), (1, 1))
+        self.assertEqual(self.m1.seances.get(ordre=1).theme, "Cadrage GéoAI (carte mentale)")  # aperçu seul
+        importer(tampon.getvalue(), retirer_absents=False, appliquer=True)
+        self.assertEqual(self.m1.seances.get(ordre=1).theme, "Cadrage GéoAI revu")
+        self.assertTrue(self.formation.modules.get(code="M12").seances.filter(ordre=4).exists())
+        importer(tampon.getvalue(), retirer_absents=True, appliquer=True)
+        self.assertFalse(self.formation.modules.get(code="M12").seances.filter(ordre=4).exists())
+
+    def test_fichier_non_excel_refuse(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        r = self.envoyer(SimpleUploadedFile("seances.csv", b"a;b", "text/csv"))
+        self.assertContains(r, "Format attendu")
+        r = self.envoyer(SimpleUploadedFile("faux.xlsx", b"pas un classeur"))
+        self.assertContains(r, "Fichier illisible")
+
+    def test_reserve_a_l_admin(self):
+        for url in (reverse("core:formation_excel", args=[self.formation.pk]), reverse("core:formation_modele")):
+            self.assertEqual(self.client_de(self.form_a).get(url).status_code, 403)
+        self.assertEqual(self.client_de(self.app_a).post(reverse("core:formations_import")).status_code, 403)
+
+    def test_dupliquer_une_formation(self):
+        r = self.client_de(self.admin).post(reverse("core:formation_dupliquer", args=[self.formation.pk]))
+        copie = Formation.objects.get(titre="Formation GéoAI - Sassandra (copie)")
+        self.assertRedirects(r, reverse("core:formation", args=[copie.pk]))
+        self.assertEqual((copie.active, copie.catalogue), (False, False))
+        self.assertEqual(copie.modules.count(), 12)
+        self.assertEqual(Seance.objects.filter(module__formation=copie).count(), 48)
+        self.assertEqual(copie.criteres.count(), self.formation.criteres.count())
+        self.assertEqual(self.formation.modules.get(code="M1").seances.count(), 4)  # l'original est intact
+
+    def test_module_cree_avec_ses_seances(self):
+        r = self.client_de(self.admin).post(reverse("core:formation", args=[self.formation.pk]), {
+            "quoi": "module", "code": "m13", "titre": "Projet final", "ordre": 13, "nb_seances": 4})
+        m = self.formation.modules.get(code="M13")
+        self.assertRedirects(r, reverse("core:module", args=[m.pk]))
+        modele = list(self.formation.modules.get(code="M12").seances.values_list("jour", "heure_debut", "mode"))
+        self.assertEqual(list(m.seances.values_list("jour", "heure_debut", "mode")), modele)

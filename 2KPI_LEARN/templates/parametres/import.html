@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Paramètres - Import d'un classeur{% endblock %}
+{% block crumbs %}{% include "parametres/_fil.html" %}{% endblock %}
+{% block content %}
+{% include "parametres/_tete.html" with titre_page="Import d'un classeur" sous_titre=nom_fichier %}
+
+{% if rapport.titre %}
+<p class="lead-import">
+  {% if rapport.creation %}{% icon "plus" size=18 %} Nouvelle formation : <strong>{{ rapport.titre }}</strong>
+  {% else %}{% icon "pencil" size=18 %} Mise à jour de la formation <strong>{{ rapport.titre }}</strong>{% endif %}
+  {% if retirer %}<span class="pill pill-warn">Retrait des lignes absentes</span>{% endif %}
+</p>
+{% endif %}
+
+{% if rapport.erreurs %}
+<div class="card import-erreurs" role="alert">
+  <h2 class="section-title">{% icon "circle-x" size=18 %} {{ rapport.erreurs|length }} erreur{{ rapport.erreurs|length|pluralize }} à corriger dans le classeur</h2>
+  <p class="muted"><small>Rien n'a été enregistré. Corrige ces lignes dans le fichier puis renvoie-le.</small></p>
+  <div class="table-scroll"><table class="tbl">
+    <thead><tr><th>Feuille</th><th class="num">Ligne</th><th>Problème</th></tr></thead>
+    <tbody>{% for feuille, ligne, message in rapport.erreurs %}
+      <tr><td>{{ feuille }}</td><td class="num">{{ ligne|default:"-" }}</td><td>{{ message }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+{% if rapport.bilan %}
+<div class="card">
+  <h2 class="section-title">{% icon "list-checks" size=18 %} {% if rapport.ok %}Ce que l'import va faire{% else %}Lignes lues{% endif %}</h2>
+  <div class="table-scroll"><table class="tbl">
+    <thead><tr><th>Rubrique</th><th class="num">Ajouts</th><th class="num">Modifications</th><th class="num">Inchangés</th><th class="num">Retraits</th></tr></thead>
+    <tbody>{% for rubrique, b in rapport.bilan.items %}
+      <tr><td><strong>{{ rubrique }}</strong></td>
+        <td class="num">{% if b.crees %}<span class="pill pill-ok">+{{ b.crees }}</span>{% else %}0{% endif %}</td>
+        <td class="num">{% if b.modifies %}<span class="pill pill-warn">{{ b.modifies }}</span>{% else %}0{% endif %}</td>
+        <td class="num muted">{{ b.inchanges }}</td>
+        <td class="num">{% if b.retires %}<span class="pill pill-ko">−{{ b.retires }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+{% if rapport.avertissements %}
+<div class="card">
+  <h2 class="section-title">{% icon "info" size=18 %} À savoir</h2>
+  <ul class="list">{% for feuille, ligne, message in rapport.avertissements %}
+    <li class="list-item"><span class="pill">{{ feuille }}{% if ligne %} · l. {{ ligne }}{% endif %}</span><span class="grow">{{ message }}</span></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if rapport.ok %}
+<form method="post" action="{% url 'core:formations_import' %}" class="btn-row">{% csrf_token %}
+  {% if rapport.nb_changements %}
+  <button class="btn" type="submit" name="action" value="confirmer">{% icon "check" size=16 %} Confirmer l'import</button>
+  {% else %}<p class="muted">Le classeur correspond déjà au paramétrage : rien à modifier.</p>{% endif %}
+  <button class="btn btn-secondary" type="submit" name="action" value="annuler">{% icon "x" size=16 %} Annuler</button>
+</form>
+{% else %}
+<div class="card">
+  <h2 class="section-title">{% icon "upload" size=18 %} Renvoyer le classeur corrigé</h2>
+  <form method="post" action="{% url 'core:formations_import' %}" enctype="multipart/form-data" class="stack-sm">{% csrf_token %}
+    {% include "partials/form_fields.html" with form=import_form %}
+    <div class="btn-row"><button class="btn" type="submit">{% icon "upload" size=16 %} Voir l'aperçu</button>
+      <a class="btn btn-secondary" href="{% url 'core:formations' %}">Retour aux formations</a></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -69,6 +69,37 @@ class Formation(models.Model):
     def __str__(self):
         return self.titre
 
+    def dupliquer(self):
+        """Copie de travail : réglages, modules, séances (créneaux et objectifs), compétences, prérequis et
+        grille. La copie est inactive et hors catalogue ; sessions, ressources et quiz ne sont pas repris."""
+        from django.db import transaction
+        champs = {f.name: getattr(self, f.name) for f in self._meta.concrete_fields
+                  if f.name not in ("id", "titre", "slug", "active", "catalogue")}
+        titre = f"{self.titre} (copie)"[:200]
+        base, slug, i = slugify(titre)[:190], slugify(titre)[:190], 1
+        while Formation.objects.filter(slug=slug).exists():
+            i += 1
+            slug = f"{base}-{i}"
+        with transaction.atomic():
+            copie = Formation.objects.create(titre=titre, slug=slug, active=False, catalogue=False, **champs)
+            for m in self.modules.prefetch_related("seances__objectifs_seance", "competences"):
+                nm = Module.objects.create(formation=copie, code=m.code, titre=m.titre, ordre=m.ordre)
+                Competence.objects.bulk_create(Competence(module=nm, code=c.code, libelle=c.libelle,
+                                                          niveau_vise=c.niveau_vise) for c in m.competences.all())
+                for s in m.seances.all():
+                    objectifs = [o for o in s.objectifs_seance.all() if o.actif]
+                    s.pk, s.module = None, nm
+                    s.save()
+                    ObjectifSeance.objects.bulk_create(ObjectifSeance(seance=s, libelle=o.libelle, ordre=o.ordre)
+                                                       for o in objectifs)
+            PrerequisFormation.objects.bulk_create(
+                PrerequisFormation(formation=copie, libelle=p.libelle, obligatoire=p.obligatoire, ordre=p.ordre)
+                for p in self.prerequis.all())
+            CritereEvaluation.objects.bulk_create(
+                CritereEvaluation(formation=copie, libelle=c.libelle, poids=c.poids, ordre=c.ordre)
+                for c in self.criteres.all())
+        return copie
+
 
 class Module(models.Model):
     formation = models.ForeignKey(Formation, on_delete=models.CASCADE, related_name="modules")
