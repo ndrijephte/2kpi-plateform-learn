@@ -61,7 +61,13 @@ def interface(request):
     role = role_de(user)
     if role == ADMIN:
         from apps.comptes.models import Candidature
-        ctx["candidatures_nouvelles"] = Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE).count()
+        from apps.evaluation.models import Inscription
+        from apps.agenda.models import Promotion
+        # Admissions : demandes à traiter + inscriptions admises à confirmer
+        ctx["candidatures_nouvelles"] = (
+            Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE).count()
+            + Inscription.objects.filter(statut=Inscription.Statut.ADMISE,
+                                         promotion__statut__in=Promotion.STATUTS_ADMISSION).count())
     elif role == APPRENANT:
         # Plusieurs sessions suivies : sélecteur dans l'en-tête ; session en pause : bandeau
         from apps.evaluation.utils import inscription_courante, inscriptions_suivies

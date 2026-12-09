@@ -1,26 +1,158 @@
 {% extends "base.html" %}
 {% load ui %}
-{% block title %}Candidatures - {{ site_nom }}{% endblock %}
-{% block crumbs %}{% icon "inbox" size=16 %}<span>Candidatures</span>{% endblock %}
+{% block title %}Admissions - {{ site_nom }}{% endblock %}
+{% block crumbs %}{% icon "inbox" size=16 %}<span>Admissions</span>{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <span class="eyebrow">{% icon "shield" size=14 %} Administration · site vitrine</span>
-    <h1>Candidatures</h1>
-    <p class="muted">Demandes d'inscription envoyées depuis le site vitrine. Accepter crée le compte apprenant, l'inscrit à la promotion et lui envoie un lien pour choisir son mot de passe.</p>
+    <span class="eyebrow">{% icon "shield" size=14 %} Administration</span>
+    <h1>Admissions</h1>
+  </div>
+  <div class="actions">
+    <a class="btn btn-sm btn-secondary{% if etape == 'historique' %} on{% endif %}" href="?etape=historique">{% icon "history" size=14 %} Historique</a>
+    <a class="btn btn-sm btn-secondary{% if etape == 'interets' %} on{% endif %}" href="?etape=interets">{% icon "bell" size=14 %} Listes d'intérêt{% if compte.interets %} <span class="badge">{{ compte.interets }}</span>{% endif %}</a>
   </div>
 </div>
-<nav class="tabs" aria-label="Filtrer par statut">
-  {% for val, lib in statuts %}
-  <a href="?statut={{ val }}" {% if filtre == val %}class="on"{% endif %}>{{ lib }}s
-    {% if val == "nouvelle" and compte.nouvelle %}<span class="badge">{{ compte.nouvelle }}</span>{% elif val == "acceptee" %}<small>({{ compte.acceptee }})</small>{% elif val == "refusee" %}<small>({{ compte.refusee }})</small>{% endif %}</a>
-  {% endfor %}
-  <a href="?statut=toutes" {% if filtre == "toutes" %}class="on"{% endif %}>Toutes</a>
-  <a href="?statut=interets" {% if filtre == "interets" %}class="on"{% endif %}>{% icon "bell" size=14 %} Listes d'intérêt {% if nb_interets %}<small>({{ nb_interets }})</small>{% endif %}</a>
-</nav>
 
-{% if filtre == "interets" %}
-<p class="muted">Personnes qui ont demandé à être prévenues de l'ouverture d'une formation du catalogue. Elles reçoivent automatiquement un e-mail avec le lien d'inscription quand tu publies une session de cette formation sur le site (Sessions › Publier).</p>
+<ol class="parcours" aria-label="Parcours d'admission">
+  {% for cle, icone, libelle in etapes %}
+  <li><a href="?etape={{ cle }}" class="parcours-etape{% if etape == cle %} on{% endif %}"{% if etape == cle %} aria-current="step"{% endif %}>
+    <span class="parcours-ico">{% icon icone size=18 %}</span>
+    <span class="parcours-lib">{{ libelle }}</span>
+    <span class="parcours-n{% if cle == 'demandes' and compte.demandes or cle == 'a_confirmer' and compte.a_confirmer %} a-traiter{% endif %}">{% if cle == "demandes" %}{{ compte.demandes }}{% elif cle == "a_confirmer" %}{{ compte.a_confirmer }}{% else %}{{ compte.confirmees }}{% endif %}</span>
+  </a></li>
+  {% endfor %}
+  <li><span class="parcours-etape parcours-auto" title="Les inscriptions confirmées passent « en cours » à la date de démarrage de la session.">
+    <span class="parcours-ico">{% icon "play" size=18 %}</span><span class="parcours-lib">Démarrage auto</span></span></li>
+</ol>
+
+{% if etape == "demandes" %}
+<p class="aide-etape">{% icon "info" size=14 %} Admettre crée le compte et envoie l'invitation. Paiement déjà reçu ? Indique-le : l'inscription est confirmée dans la foulée.</p>
+{% for c in candidatures %}
+<article class="card adm">
+  <header class="adm-tete">
+    {% avatar_initiales c.nom_complet %}
+    <div class="adm-qui">
+      <strong>{{ c.nom_complet }}</strong>
+      <div class="res-meta">
+        <a href="mailto:{{ c.email }}" title="E-mail">{% icon "mail" size=12 %} {{ c.email }}</a>
+        <a href="tel:{{ c.telephone }}" title="Téléphone">{% icon "phone" size=12 %} {{ c.telephone }}</a>
+        {% if c.participants > 1 %}<span class="result-ko" title="Participants">{% icon "users" size=12 %} {{ c.participants }}</span>{% endif %}
+        <span title="Reçue le">{% icon "clock" size=12 %} {{ c.date_reception|date:"d/m H:i" }}</span>
+      </div>
+    </div>
+    <span class="adm-session" title="Session demandée">{% icon "graduation-cap" size=14 %} {{ c.session_libelle|default:"Session non précisée" }}</span>
+  </header>
+  {% if c.message %}<p class="adm-message">{% icon "file-text" size=13 %} {{ c.message }}</p>{% endif %}
+  <div class="adm-actions">
+    <form method="post" class="adm-admettre">{% csrf_token %}
+      <input type="hidden" name="candidature" value="{{ c.pk }}"><input type="hidden" name="action" value="accepter">
+      <label class="sr-only" for="s-{{ c.pk }}">Session</label>
+      <select id="s-{{ c.pk }}" name="promotion" required>
+        <option value="">— Session —</option>
+        {% for p in promotions %}<option value="{{ p.pk }}" {% if c.promotion_id == p.pk %}selected{% endif %}>{{ p.nom }}</option>{% endfor %}
+      </select>
+      <fieldset class="segments" aria-label="Paiement">
+        <label title="Paiement à venir"><input type="radio" name="paiement" value="en_attente" checked><span>{% icon "clock" size=13 %} À payer</span></label>
+        <label title="Paiement déjà reçu"><input type="radio" name="paiement" value="recu"><span>{% icon "wallet" size=13 %} Payé</span></label>
+        <label title="Exonéré de paiement"><input type="radio" name="paiement" value="exonere"><span>{% icon "award" size=13 %} Exonéré</span></label>
+      </fieldset>
+      <button class="btn btn-sm" type="submit">{% icon "user-check" size=14 %} Admettre</button>
+    </form>
+    <details class="report">
+      <summary class="btn btn-sm btn-ghost-danger" title="Refuser la demande">{% icon "ban" size=14 %}<span class="sr-only">Refuser</span></summary>
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="candidature" value="{{ c.pk }}"><input type="hidden" name="action" value="refuser">
+        <input type="text" name="motif" placeholder="Motif communiqué (optionnel)" style="flex:1">
+        <button class="btn btn-sm btn-ghost-danger" type="submit">Refuser</button>
+      </form>
+    </details>
+  </div>
+</article>
+{% empty %}
+<div class="card empty"><span class="ico-tile done">{% icon "check-check" %}</span><strong>Aucune demande à traiter</strong>Les demandes du site, des créations de compte et de « Mes sessions » arrivent ici.</div>
+{% endfor %}
+
+{% elif etape == "a_confirmer" %}
+<p class="aide-etape">{% icon "info" size=14 %} Un clic par point : l'inscription se confirme d'elle-même quand tout est vert, et l'apprenant est prévenu.</p>
+{% for i in inscriptions %}
+<article class="card adm">
+  <header class="adm-tete">
+    {% avatar i.apprenant %}
+    <div class="adm-qui">
+      <a href="{% url 'comptes:utilisateur_editer' i.apprenant.pk %}"><strong>{{ i.apprenant.get_full_name|default:i.apprenant.username }}</strong></a>
+      <div class="res-meta"><a href="mailto:{{ i.apprenant.email }}">{% icon "mail" size=12 %} {{ i.apprenant.email }}</a></div>
+    </div>
+    <a class="adm-session" href="{% url 'agenda:pilotage' i.promotion.pk %}" title="Pilotage de la session">{% icon "graduation-cap" size=14 %} {{ i.promotion.nom }} · {{ i.promotion.date_debut|date:"d/m" }}</a>
+  </header>
+  <ul class="adm-checklist">
+    <li class="{% if i.admission.paiement %}ok{% else %}ko{% endif %}">
+      <span class="adm-point">{% icon "wallet" size=16 %} Paiement</span>
+      {% if i.admission.paiement %}<span class="pill pill-ok">{% icon "check" size=12 %} {{ i.get_paiement_display }}</span>
+      {% else %}
+      <form method="post" class="adm-boutons">{% csrf_token %}<input type="hidden" name="action" value="paiement"><input type="hidden" name="inscription" value="{{ i.pk }}">
+        <button class="btn btn-sm" name="paiement" value="recu" type="submit">{% icon "check" size=13 %} Reçu</button>
+        <button class="btn btn-sm btn-secondary" name="paiement" value="exonere" type="submit">{% icon "award" size=13 %} Exonéré</button>
+      </form>{% endif %}
+    </li>
+    <li class="{% if i.admission.manquants %}ko{% else %}ok{% endif %}">
+      <span class="adm-point">{% icon "list-checks" size=16 %} Prérequis</span>
+      {% for p in i.admission.manquants %}
+      <form method="post" class="adm-boutons">{% csrf_token %}<input type="hidden" name="action" value="prerequis"><input type="hidden" name="inscription" value="{{ i.pk }}"><input type="hidden" name="prerequis" value="{{ p.pk }}">
+        <button class="btn btn-sm btn-secondary" type="submit" title="Marquer « OK »">{% icon "check" size=13 %} {{ p.libelle }}</button>
+      </form>
+      {% empty %}<span class="pill pill-ok">{% icon "check" size=12 %} En règle</span>{% endfor %}
+    </li>
+    <li class="{% if i.admission.compte_active %}ok{% else %}attente{% endif %}">
+      <span class="adm-point">{% icon "user" size=16 %} Compte</span>
+      {% if i.admission.compte_active %}<span class="pill pill-ok">{% icon "check" size=12 %} Activé</span>
+      {% else %}
+      <form method="post" class="adm-boutons">{% csrf_token %}<input type="hidden" name="action" value="inviter"><input type="hidden" name="inscription" value="{{ i.pk }}">
+        <span class="pill" title="L'apprenant n'a pas encore choisi son mot de passe">{% icon "mail" size=12 %} Invité</span>
+        <button class="btn btn-sm btn-secondary" type="submit" title="Renvoyer l'invitation">{% icon "send" size=13 %}<span class="sr-only">Renvoyer l'invitation</span></button>
+      </form>{% endif %}
+    </li>
+  </ul>
+</article>
+{% empty %}
+<div class="card empty"><span class="ico-tile done">{% icon "check-check" %}</span><strong>Rien à confirmer</strong>Les apprenants admis apparaissent ici jusqu'à leur confirmation.</div>
+{% endfor %}
+
+{% elif etape == "confirmees" %}
+<p class="aide-etape">{% icon "play" size=14 %} Elles passent « en cours » d'elles-mêmes au démarrage de la session.</p>
+<div class="card table-wrap">
+  <table class="tbl">
+    <thead><tr><th>Apprenant</th><th>Session</th><th>{% icon "calendar-days" size=14 %} Démarrage</th><th>{% icon "wallet" size=14 %} Paiement</th></tr></thead>
+    <tbody>{% for i in inscriptions %}
+      <tr><td><a href="{% url 'comptes:utilisateur_editer' i.apprenant.pk %}"><strong>{{ i.apprenant.get_full_name|default:i.apprenant.username }}</strong></a></td>
+        <td><a href="{% url 'agenda:pilotage' i.promotion.pk %}">{{ i.promotion.nom }}</a></td>
+        <td>{{ i.promotion.date_debut|date:"d/m/Y" }}</td>
+        <td><span class="pill pill-ok">{{ i.get_paiement_display }}</span></td></tr>
+    {% empty %}<tr><td colspan="4"><div class="empty"><span class="ico-tile">{% icon "circle-check" %}</span><strong>Aucune inscription confirmée en attente de démarrage</strong></div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% elif etape == "historique" %}
+<div class="card table-wrap">
+  <table class="tbl">
+    <thead><tr><th>Demande</th><th>Session</th><th>Décision</th><th></th></tr></thead>
+    <tbody>{% for c in candidatures %}
+      <tr><td><strong>{{ c.nom_complet }}</strong><br><small class="muted">{{ c.email }}</small></td>
+        <td>{{ c.promotion.nom|default:c.session_libelle|default:"—" }}</td>
+        <td><span class="pill {% if c.statut == 'acceptee' %}pill-ok{% else %}pill-ko{% endif %}">{{ c.get_statut_display }}</span>
+          <small class="muted">{{ c.traitee_le|date:"d/m/Y" }}{% if c.traitee_par %} · {{ c.traitee_par.get_full_name|default:c.traitee_par.username }}{% endif %}</small>
+          {% if c.motif_refus %}<br><small class="muted" title="Motif">{% icon "ban" size=12 %} {{ c.motif_refus }}</small>{% endif %}</td>
+        <td>{% if c.statut == "acceptee" and c.utilisateur and not c.utilisateur.has_usable_password %}
+          <form method="post">{% csrf_token %}<input type="hidden" name="candidature" value="{{ c.pk }}"><input type="hidden" name="action" value="renvoyer">
+            <button class="btn btn-sm btn-secondary" type="submit" title="Renvoyer l'invitation (compte pas encore activé)">{% icon "send" size=13 %}<span class="sr-only">Renvoyer l'invitation</span></button></form>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="4"><div class="empty"><span class="ico-tile">{% icon "history" %}</span><strong>Aucune décision pour l'instant</strong></div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% else %}
+<p class="aide-etape">{% icon "bell" size=14 %} Prévenues automatiquement par e-mail à la publication d'une session de la formation.</p>
 {% for g in interets_par_formation %}
 <div class="card">
   <div class="card-head"><h2 class="section-title">{% icon "layers" size=18 %} {{ g.formation.titre }}</h2>
@@ -40,60 +172,5 @@
 </div>
 {% empty %}
 <div class="card empty"><span class="ico-tile">{% icon "bell" %}</span><strong>Aucune personne en attente</strong>Les demandes « Être prévenu(e) » du catalogue apparaîtront ici.</div>
-{% endfor %}
-{% else %}
-
-{% for c in candidatures %}
-<div class="card cand">
-  <div class="cand-tete">
-    <div>
-      <strong class="cand-nom">{{ c.nom_complet }}</strong>
-      <div class="res-meta">
-        <span>{% icon "mail" size=12 %} <a href="mailto:{{ c.email }}">{{ c.email }}</a></span>
-        <span>{% icon "phone" size=12 %} <a href="tel:{{ c.telephone }}">{{ c.telephone }}</a></span>
-        {% if c.participants > 1 %}<span class="result-ko">{% icon "users" size=12 %} {{ c.participants }} participants</span>{% endif %}
-        <span>{% icon "clock" size=12 %} {{ c.date_reception|date:"d/m/Y H:i" }}</span>
-      </div>
-    </div>
-    <span class="pill {% if c.statut == 'acceptee' %}pill-ok{% elif c.statut == 'refusee' %}pill-ko{% else %}pill-warn{% endif %}">{{ c.get_statut_display }}</span>
-  </div>
-  <p class="cand-session">{% icon "graduation-cap" size=14 %} <strong>{{ c.session_libelle|default:"Session non précisée" }}</strong>
-    {% if c.promotion %}<span class="muted"> → {{ c.promotion.nom }}</span>{% elif c.statut == "nouvelle" %}<span class="muted"> · aucune promotion associée à ce code{% if c.session_code %} (« {{ c.session_code }} »){% endif %}</span>{% endif %}</p>
-  {% if c.message %}<p class="res-consignes" style="background:var(--bg);border-color:var(--border-strong);color:var(--text)">{{ c.message }}</p>{% endif %}
-
-  {% if c.statut == "nouvelle" %}
-  <div class="cand-actions">
-    <form method="post" class="inline-form">{% csrf_token %}
-      <input type="hidden" name="candidature" value="{{ c.pk }}"><input type="hidden" name="action" value="accepter">
-      <select name="promotion" aria-label="Promotion" required>
-        <option value="">— Promotion —</option>
-        {% for p in promotions %}<option value="{{ p.pk }}" {% if c.promotion_id == p.pk %}selected{% endif %}>{{ p.nom }}</option>{% endfor %}
-      </select>
-      <button class="btn btn-sm" type="submit">{% icon "user-check" size=14 %} Accepter et créer le compte</button>
-    </form>
-    <details class="report">
-      <summary class="btn btn-sm btn-ghost-danger">{% icon "ban" size=14 %} Refuser</summary>
-      <form method="post">{% csrf_token %}
-        <input type="hidden" name="candidature" value="{{ c.pk }}"><input type="hidden" name="action" value="refuser">
-        <input type="text" name="motif" placeholder="Motif communiqué au candidat (optionnel)" style="flex:1">
-        <button class="btn btn-sm btn-ghost-danger" type="submit">Confirmer le refus</button>
-      </form>
-    </details>
-  </div>
-  {% else %}
-  <p class="muted"><small>{{ c.get_statut_display }} le {{ c.traitee_le|date:"d/m/Y H:i" }}{% if c.traitee_par %} par {{ c.traitee_par.get_full_name|default:c.traitee_par.username }}{% endif %}
-    {% if c.utilisateur %} · compte <a href="{% url 'comptes:utilisateur_editer' c.utilisateur.pk %}">{{ c.utilisateur.username }}</a>{% endif %}
-    {% if c.motif_refus %} · motif : {{ c.motif_refus }}{% endif %}</small></p>
-  {% if c.statut == "acceptee" and c.utilisateur and not c.utilisateur.has_usable_password %}
-  <form method="post">{% csrf_token %}
-    <input type="hidden" name="candidature" value="{{ c.pk }}"><input type="hidden" name="action" value="renvoyer">
-    <button class="btn btn-sm btn-secondary" type="submit">{% icon "send" size=14 %} Renvoyer l'invitation (compte pas encore activé)</button>
-  </form>
-  {% endif %}
-  {% endif %}
-</div>
-{% empty %}
-<div class="card empty"><span class="ico-tile done">{% icon "check-check" %}</span><strong>Aucune candidature {% if filtre == "nouvelle" %}à traiter{% endif %}</strong>Les demandes envoyées depuis le site vitrine apparaîtront ici.</div>
-{% endfor %}
-{% endif %}
+{% endfor %}{% endif %}
 {% endblock %}

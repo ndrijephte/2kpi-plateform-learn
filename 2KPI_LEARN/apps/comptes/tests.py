@@ -341,7 +341,7 @@ class DiagnosticAccesTests(BaseTest):
         self.insc_a.statut, self.insc_a.paiement = Inscription.Statut.ADMISE, Inscription.Paiement.EN_ATTENTE
         self.insc_a.save()
         etapes = {libelle: (ok, detail) for ok, libelle, detail in diagnostic_apprenant(self.app_a)["etapes"]}
-        self.assertIn("Pilotage et inscriptions", etapes["Inscription confirmée"][1])
+        self.assertIn("Admissions › À confirmer", etapes["Inscription confirmée"][1])
         self.assertEqual(etapes["Paiement reçu ou exonération"][0], False)
         self.assertIn("« Reçu » ou « Exonéré »", etapes["Paiement reçu ou exonération"][1])
         r = self.client_de(self.admin).get(reverse("comptes:utilisateur_editer", args=[self.app_a.pk]))
@@ -356,3 +356,56 @@ class DiagnosticAccesTests(BaseTest):
         c = self.client_de(self.app_a)
         self.assertEqual(c.get(reverse("formation:seance", args=[seance.pk])).status_code, 200)
         self.assertEqual(c.get(reverse("formation:modules")).context["formation"], self.formation)
+
+
+class AdmissionsTests(BaseTest):
+    """Parcours d'admission sur une page : demande → admis → (paiement, prérequis) → confirmé automatiquement."""
+
+    def setUp(self):
+        super().setUp()
+        Promotion.objects.filter(pk=self.promo_b.pk).update(statut=Promotion.Statut.INSCRIPTIONS)
+        self.url = reverse("comptes:candidatures")
+
+    def demande(self, email):
+        return Candidature.objects.create(nom_complet="Awa KONÉ", email=email, telephone="0700",
+                                          session_libelle="Promo B", promotion=self.promo_b)
+
+    def test_admettre_paiement_deja_recu_confirme_directement(self):
+        c = self.demande("awa@exemple.org")
+        r = self.client_de(self.admin).post(self.url + "?etape=demandes", {
+            "action": "accepter", "candidature": c.pk, "promotion": self.promo_b.pk, "paiement": "recu"}, follow=True)
+        self.assertContains(r, "inscription confirmée")
+        insc = Inscription.objects.get(apprenant__email="awa@exemple.org")
+        self.assertEqual((insc.statut, insc.paiement), ("confirmee", "recu"))
+
+    def test_a_confirmer_en_un_clic_par_point(self):
+        p = self.formation.prerequis.first()
+        p.obligatoire = True
+        p.save()
+        c = self.demande("bob@exemple.org")
+        admin = self.client_de(self.admin)
+        admin.post(self.url, {"action": "accepter", "candidature": c.pk, "promotion": self.promo_b.pk,
+                              "paiement": "en_attente"})
+        insc = Inscription.objects.get(apprenant__email="bob@exemple.org")
+        self.assertEqual(insc.statut, "admise")
+        r = admin.get(self.url + "?etape=a_confirmer")
+        self.assertContains(r, p.libelle)
+        self.assertContains(r, 'value="recu"')
+        admin.post(self.url + "?etape=a_confirmer", {"action": "paiement", "inscription": insc.pk, "paiement": "recu"})
+        insc.refresh_from_db()
+        self.assertEqual((insc.statut, insc.paiement), ("admise", "recu"))  # prérequis obligatoire manquant
+        admin.post(self.url + "?etape=a_confirmer", {"action": "prerequis", "inscription": insc.pk, "prerequis": p.pk})
+        insc.refresh_from_db()
+        self.assertEqual(insc.statut, "confirmee")
+        self.assertTrue(insc.apprenant.notifications.filter(titre__contains="Inscription confirmée").exists())
+        self.assertContains(admin.get(self.url + "?etape=confirmees"), "Promo B")
+
+    def test_etapes_et_anciens_liens(self):
+        self.demande("chloe@exemple.org")
+        admin = self.client_de(self.admin)
+        r = admin.get(self.url + "?statut=nouvelle")
+        self.assertEqual(r.context["etape"], "demandes")
+        self.assertContains(r, "Admettre")
+        for etape in ("a_confirmer", "confirmees", "historique", "interets"):
+            self.assertEqual(admin.get(self.url + f"?etape={etape}").status_code, 200)
+        self.assertEqual(self.client_de(self.form_a).get(self.url).status_code, 403)

@@ -240,9 +240,13 @@ def evaluation_promotion(request, promo_id):
         if not peut_saisir:
             raise PermissionDenied
         if request.POST.get("quoi") == "prerequis":
+            from apps.agenda.workflow import confirmer_si_pret
+            confirmees = 0
             for insc in a_preparer:
                 grille.definir_prerequis(insc, {p.pk: request.POST.get(f"p_{insc.pk}_{p.pk}") for p in prerequis})
-            messages.success(request, "Prérequis enregistrés.")
+                confirmees += confirmer_si_pret(insc, request.user)
+            messages.success(request, "Prérequis enregistrés." + (f" {confirmees} inscription(s) confirmée(s)."
+                                                                  if confirmees else ""))
         else:
             saisies, erreurs = {}, []
             for insc in (i for i in evaluees if i.statut == S.EN_COURS):  # résultats figés après la clôture

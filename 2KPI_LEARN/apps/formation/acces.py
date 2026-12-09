@@ -125,11 +125,11 @@ def diagnostic_apprenant(user):
                       f"{insc.formation} (prise en compte ; {autres} autre{'s' if autres > 1 else ''} inscription{'s' if autres > 1 else ''} ignorée{'s' if autres > 1 else ''})")
     if not etape(insc.est_active, "Inscription confirmée",
                  "" if insc.est_active else f"Statut actuel : « {insc.get_statut_display()} »."
-                 + (" À confirmer dans Sessions › Pilotage et inscriptions, une fois les points ci-dessous réglés."
+                 + (" Admissions › À confirmer : elle se confirme d'elle-même une fois les points ci-dessous réglés."
                     if insc.statut == Inscription.Statut.ADMISE else "")):
         if insc.statut == Inscription.Statut.ADMISE:  # ce qui empêche encore la confirmation
             from apps.agenda.workflow import conditions_inscription
-            ou = {"Paiement reçu ou exonération": "Pilotage de la session, colonne Paiement : « Reçu » ou « Exonéré ».",
+            ou = {"Paiement reçu ou exonération": "Admissions › À confirmer : bouton « Reçu » ou « Exonéré ».",
                   "Prérequis obligatoires remplis": "Bloc « Prérequis de la formation » de cette fiche, ou Sessions › Évaluation."}
             for c in conditions_inscription(insc, Inscription.Statut.CONFIRMEE):
                 etape(c.ok, c.libelle, c.detail + (f" {ou[c.libelle]}" if not c.ok and c.libelle in ou else ""))

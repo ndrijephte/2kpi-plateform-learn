@@ -482,7 +482,9 @@ def pilotage(request, promo_id):
                         raise workflow.TransitionRefusee(["Paiement inconnu."])
                     insc.paiement = paiement
                     insc.save(update_fields=["paiement"])
-                    messages.success(request, f"{nom} : paiement « {insc.get_paiement_display()} ».")
+                    confirmee = workflow.confirmer_si_pret(insc, request.user)
+                    messages.success(request, f"{nom} : paiement « {insc.get_paiement_display()} »"
+                                              + (" - inscription confirmée." if confirmee else "."))
                 else:
                     cible = request.POST.get("cible")
                     if cible not in Inscription.Statut.values:

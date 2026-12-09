@@ -902,3 +902,47 @@ dialog.dialogue[open]{animation:dialogue-entree .18s ease-out}
 .session-choix input{margin-top:4px;width:18px;height:18px;accent-color:var(--coral)}
 .session-choix strong{display:block}
 .session-choix small{color:var(--soft)}
+
+/* Admissions : parcours en étapes, cartes avec check-list en un clic */
+.parcours{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px;padding:0}
+.parcours > li{display:flex;align-items:center;gap:6px}
+.parcours > li + li::before{content:"";width:22px;height:2px;border-radius:2px;background:var(--border-strong)}
+.parcours-etape{display:inline-flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-weight:600;font-size:.9rem;transition:border-color .12s,background .12s}
+a.parcours-etape:hover{border-color:var(--navy);color:var(--navy)}
+.parcours-etape.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.parcours-ico{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--navy-50);color:var(--navy)}
+.parcours-etape.on .parcours-ico{background:rgba(255,255,255,.16);color:#fff}
+.parcours-n{min-width:24px;padding:1px 8px;border-radius:999px;background:var(--navy-50);color:var(--soft);font-size:.78rem;text-align:center}
+.parcours-n.a-traiter{background:var(--coral);color:#fff}
+.parcours-etape.on .parcours-n:not(.a-traiter){background:rgba(255,255,255,.2);color:#fff}
+.parcours-auto{border-style:dashed;color:var(--soft);font-weight:500;cursor:help}
+.parcours-auto .parcours-ico{background:var(--green-50);color:var(--green)}
+.aide-etape{display:flex;align-items:center;gap:6px;margin:0 0 12px;color:var(--soft);font-size:.86rem}
+.page-head .actions .btn.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.adm{padding:16px 18px}
+.adm-tete{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center}
+.adm-qui strong{font-size:1rem;color:var(--text)}
+.adm-qui .res-meta a{color:inherit}
+.adm-session{display:inline-flex;align-items:center;gap:6px;max-width:320px;padding:5px 12px;border-radius:999px;background:var(--navy-50);color:var(--navy);font-size:.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-message{display:flex;gap:6px;align-items:flex-start;margin:12px 0 0;padding:9px 12px;border-radius:10px;background:var(--bg);color:var(--soft);font-size:.86rem}
+.adm-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.adm-admettre{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.adm-admettre select{min-width:200px;max-width:280px}
+.segments{display:inline-flex;margin:0;padding:3px;border:1px solid var(--border-strong);border-radius:999px;background:var(--bg)}
+.segments label{margin:0;cursor:pointer}
+.segments input{position:absolute;opacity:0;pointer-events:none}
+.segments span{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;font-size:.82rem;color:var(--soft);font-weight:500}
+.segments input:checked + span{background:var(--surface);color:var(--navy);font-weight:600;box-shadow:0 1px 3px rgba(22,50,74,.15)}
+.segments input:focus-visible + span{outline:2px solid var(--coral);outline-offset:1px}
+.adm-checklist{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 0;padding:0}
+.adm-checklist > li{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg)}
+.adm-checklist > li.ok{border-color:#cfe9d8;background:var(--green-50)}
+.adm-checklist > li.ko{border-color:#f6d7c9;background:var(--coral-50)}
+.adm-point{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:.86rem;color:var(--text)}
+.adm-boutons{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+@media (max-width:760px){
+  .adm-tete{grid-template-columns:auto minmax(0,1fr)}
+  .adm-session{grid-column:1/-1;justify-self:start}
+  .adm-checklist{grid-template-columns:1fr}
+  .parcours > li + li::before{width:10px}
+}

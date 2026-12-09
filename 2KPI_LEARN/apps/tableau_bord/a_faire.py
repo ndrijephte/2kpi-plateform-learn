@@ -40,8 +40,8 @@ def taches_admin(user):
 
     n = Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE).count()
     if n:
-        taches.append(Tache("inbox", f"{_p(n, 'candidature')} à traiter", "Reçues du site vitrine ou à la création de compte",
-                            reverse("comptes:candidatures")))
+        taches.append(Tache("inbox", f"{_p(n, 'demande')} d'inscription à traiter", "Site vitrine, création de compte, « Mes sessions »",
+                            reverse("comptes:candidatures") + "?etape=demandes"))
 
     for promo in actives:
         pilotage = reverse("agenda:pilotage", args=[promo.pk])
@@ -50,7 +50,7 @@ def taches_admin(user):
             payees = admises.exclude(paiement=Inscription.Paiement.EN_ATTENTE).count()
             taches.append(Tache("user-check", f"{_p(admises.count(), 'inscription')} à confirmer - {promo.nom}",
                                 f"{payees} avec paiement renseigné" if payees else "Paiement à renseigner avant confirmation",
-                                pilotage, urgent=promo.statut == Promotion.Statut.EN_COURS or promo.date_debut
+                                reverse("comptes:candidatures") + "?etape=a_confirmer", urgent=promo.statut == Promotion.Statut.EN_COURS or promo.date_debut
                                 <= timezone.localdate() + dt.timedelta(days=7)))
         if promo.statut in (Promotion.Statut.PLANIFIEE, Promotion.Statut.INSCRIPTIONS, Promotion.Statut.PRETE):
             jours = (promo.date_debut - timezone.localdate()).days

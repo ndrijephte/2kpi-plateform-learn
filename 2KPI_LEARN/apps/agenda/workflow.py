@@ -474,6 +474,30 @@ def changer_statut_inscription(insc, cible, par=None, motif="", systeme=False):
     return insc
 
 
+def etat_admission(insc):
+    """Où en est une inscription « admise » : paiement, prérequis obligatoires manquants, compte activé.
+    `pret` : la confirmation peut se faire (elle est alors automatique, voir confirmer_si_pret)."""
+    from apps.evaluation.grille import OK, etats_prerequis
+    manquants = [p for p, statut in etats_prerequis(insc) if p.obligatoire and statut != OK]
+    paiement = insc.paiement != insc.Paiement.EN_ATTENTE
+    session = insc.promotion is not None and insc.promotion.statut in Promotion.STATUTS_ADMISSION
+    return {"paiement": paiement, "manquants": manquants, "session": session,
+            "compte_active": insc.apprenant.has_usable_password(),
+            "pret": paiement and not manquants and session,
+            "etapes_faites": sum((paiement, not manquants))}
+
+
+def confirmer_si_pret(insc, par=None):
+    """Règle unique du parcours d'admission : une inscription admise est confirmée d'elle-même dès que
+    le paiement est reçu (ou exonéré) et les prérequis obligatoires « OK ». Retourne True si confirmée."""
+    S = _inscription_model().Statut
+    if insc.statut != S.ADMISE or not etat_admission(insc)["pret"]:
+        return False
+    changer_statut_inscription(insc, S.CONFIRMEE, par=par,
+                               motif="Confirmation automatique : paiement et prérequis en règle")
+    return True
+
+
 def actions_inscription(insc):
     return [{"cible": vers, "libelle": libelle} for (de, vers), libelle in _transitions_inscription().items()
             if de == insc.statut]

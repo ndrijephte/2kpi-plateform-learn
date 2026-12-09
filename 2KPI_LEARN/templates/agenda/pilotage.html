@@ -78,6 +78,7 @@
     </div>
     {% endif %}
 
+    {% if compte.admise and peut_decider %}<p class="aide-etape">{% icon "inbox" size=14 %} {{ compte.admise }} à confirmer : <a href="{% url 'comptes:candidatures' %}?etape=a_confirmer">paiement et prérequis en un clic dans Admissions</a>.</p>{% endif %}
     <h2 class="section-title">{% icon "users" size=18 %} Inscriptions
       <small class="muted">{{ compte.admise }} à confirmer · {{ compte.confirmee }} confirmée(s) · {{ compte.en_cours }} en cours{% if compte.validee or compte.non_validee %} · {{ compte.validee }} validée(s) · {{ compte.non_validee }} non validée(s){% endif %}{% if compte.abandon %} · {{ compte.abandon }} abandon(s){% endif %}</small></h2>
     <div class="table-wrap">

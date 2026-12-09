@@ -104,6 +104,9 @@ def utilisateur_editer(request, pk):
                 profil_form.save()
                 if prerequis_form:
                     prerequis_form.save()
+                    from apps.agenda.workflow import confirmer_si_pret
+                    if confirmer_si_pret(prerequis_form.inscription, request.user):
+                        messages.info(request, "Paiement et prérequis en règle : inscription confirmée.")
                 appliquer_role(cible, role)
                 role = cible.profil.role  # un super-utilisateur reste administrateur
                 if role == Profil.Role.APPRENANT:
@@ -222,56 +225,119 @@ def utilisateur_modifier(request, pk):
 
 # ---------- Candidatures reçues du site vitrine ----------
 
+ETAPES_ADMISSION = [("demandes", "inbox", "Demandes"), ("a_confirmer", "user-check", "À confirmer"),
+                    ("confirmees", "circle-check", "Confirmées")]
+
+
 @admin_requis
 def candidatures(request):
+    """Admissions : tout le parcours d'un apprenant sur une page, en trois étapes.
+    1. Demandes (vitrine, création de compte, « Mes sessions ») : admettre dans une session - le compte est
+       créé et invité - en indiquant au besoin le paiement déjà reçu ;
+    2. À confirmer : paiement et prérequis obligatoires en un clic ; l'inscription se confirme d'elle-même
+       dès qu'ils sont en règle (workflow.confirmer_si_pret) ;
+    3. Confirmées : en attente du démarrage, automatique à la date de la session."""
+    from apps.agenda import workflow
+    from apps.evaluation.grille import OK, definir_prerequis
     from . import services
-    from .models import Candidature
-    if request.method == "POST":
-        c = get_object_or_404(Candidature, pk=request.POST.get("candidature"))
-        action = request.POST.get("action")
-        if action == "accepter" and c.statut != Candidature.Statut.ACCEPTEE:
-            promo = Promotion.objects.filter(pk=request.POST.get("promotion") or None,
-                                             statut__in=Promotion.STATUTS_ADMISSION).first()
-            if not promo:
-                messages.error(request, "Choisis une promotion qui accepte des inscriptions "
-                                        "(inscriptions ouvertes, prête ou en cours).")
-            else:
-                user, cree, envoye = services.accepter(request, c, promo)
-                messages.success(request, f"{c.nom_complet} admis(e) dans « {promo.nom} » "
-                                          f"({'compte créé' if cree else 'compte existant'}, identifiant : {user.username}). "
-                                          "Confirme l'inscription dans Promotions › Pilotage dès le paiement reçu.")
-                if not envoye:
-                    messages.warning(request, "L'e-mail n'a pas pu partir : vérifie la configuration SMTP, "
-                                              "puis utilise « Renvoyer l'invitation ».")
-        elif action == "refuser" and c.statut == Candidature.Statut.NOUVELLE:
-            services.refuser(request, c, (request.POST.get("motif") or "").strip())
-            messages.info(request, f"Candidature de {c.nom_complet} refusée.")
-        elif action == "renvoyer" and c.utilisateur:
-            if services.envoyer_invitation(request, c.utilisateur, c.promotion):
-                messages.success(request, f"Invitation renvoyée à {c.utilisateur.email}.")
-            else:
-                messages.error(request, "Échec de l'envoi de l'e-mail (configuration SMTP ?).")
-        return redirect(f"{reverse('comptes:candidatures')}?statut={request.GET.get('statut', 'nouvelle')}")
+    from .models import Candidature, Interet
+    S = Inscription.Statut
+    a_confirmer_qs = (Inscription.objects.filter(statut=S.ADMISE, promotion__statut__in=Promotion.STATUTS_ADMISSION)
+                      .select_related("apprenant", "formation", "promotion").order_by("promotion__date_debut", "-id"))
+    confirmees_qs = (Inscription.objects.filter(statut=S.CONFIRMEE).select_related("apprenant", "promotion")
+                     .order_by("promotion__date_debut", "apprenant__last_name"))
+    # Anciens liens (?statut=nouvelle…) : redirigés vers l'étape correspondante
+    ancien = {"nouvelle": "demandes", "acceptee": "historique", "refusee": "historique", "toutes": "historique"}
+    etape = request.GET.get("etape") or ancien.get(request.GET.get("statut", ""), request.GET.get("statut") or "")
+    if etape not in {e for e, _, _ in ETAPES_ADMISSION} | {"historique", "interets"}:
+        etape = "demandes" if Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE).exists() or \
+            not a_confirmer_qs.exists() else "a_confirmer"
+    retour = f"{reverse('comptes:candidatures')}?etape={etape}"
 
-    from .models import Interet
-    filtre = request.GET.get("statut", "nouvelle")
-    interets_par_formation = []
-    if filtre == "interets":
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            if action in ("accepter", "refuser", "renvoyer"):
+                c = get_object_or_404(Candidature, pk=request.POST.get("candidature"))
+                if action == "accepter" and c.statut != Candidature.Statut.ACCEPTEE:
+                    promo = Promotion.objects.filter(pk=request.POST.get("promotion") or None,
+                                                     statut__in=Promotion.STATUTS_ADMISSION).first()
+                    if not promo:
+                        messages.error(request, "Choisis la session (inscriptions ouvertes, prête, en cours ou en pause).")
+                    else:
+                        user, cree, envoye = services.accepter(request, c, promo)
+                        insc = Inscription.objects.get(apprenant=user, formation=promo.formation)
+                        paiement = request.POST.get("paiement")
+                        if paiement in (Inscription.Paiement.RECU, Inscription.Paiement.EXONERE):
+                            insc.paiement = paiement
+                            insc.save(update_fields=["paiement"])
+                        confirmee = workflow.confirmer_si_pret(insc, request.user)
+                        messages.success(request, f"{c.nom_complet} admis(e) dans « {promo.nom} » "
+                                                  f"({'compte créé et invité' if cree else 'compte existant'})"
+                                                  + (" et inscription confirmée." if confirmee else
+                                                     " : suite dans « À confirmer »."))
+                        if not envoye:
+                            messages.warning(request, "L'e-mail d'invitation n'est pas parti : vérifie la "
+                                                      "configuration SMTP, puis « Renvoyer l'invitation ».")
+                elif action == "refuser" and c.statut == Candidature.Statut.NOUVELLE:
+                    services.refuser(request, c, (request.POST.get("motif") or "").strip())
+                    messages.info(request, f"Demande de {c.nom_complet} refusée.")
+                elif action == "renvoyer" and c.utilisateur:
+                    if services.envoyer_invitation(request, c.utilisateur, c.promotion):
+                        messages.success(request, f"Invitation renvoyée à {c.utilisateur.email}.")
+                    else:
+                        messages.error(request, "Échec de l'envoi de l'e-mail (configuration SMTP ?).")
+            elif action in ("paiement", "prerequis", "confirmer", "inviter"):
+                insc = get_object_or_404(a_confirmer_qs, pk=request.POST.get("inscription"))
+                nom = insc.apprenant.get_full_name() or insc.apprenant.username
+                if action == "paiement" and request.POST.get("paiement") in Inscription.Paiement.values:
+                    insc.paiement = request.POST["paiement"]
+                    insc.save(update_fields=["paiement"])
+                elif action == "prerequis":
+                    p = get_object_or_404(insc.formation.prerequis, pk=request.POST.get("prerequis"))
+                    definir_prerequis(insc, {p.pk: OK})
+                elif action == "inviter":
+                    if services.envoyer_invitation(request, insc.apprenant, insc.promotion):
+                        messages.success(request, f"Invitation renvoyée à {insc.apprenant.email}.")
+                    else:
+                        messages.error(request, "Échec de l'envoi de l'e-mail (configuration SMTP ?).")
+                if action != "inviter":
+                    if workflow.confirmer_si_pret(insc, request.user):
+                        messages.success(request, f"{nom} : inscription confirmée, l'apprenant est prévenu.")
+                    elif action != "confirmer":
+                        messages.success(request, f"{nom} : enregistré.")
+                    else:
+                        messages.error(request, f"{nom} : paiement ou prérequis obligatoires encore à régler.")
+        except workflow.TransitionRefusee as refus:
+            messages.error(request, "Passage refusé : " + " ; ".join(refus.manques))
+        return redirect(retour)
+
+    compte = {"demandes": Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE).count(),
+              "a_confirmer": a_confirmer_qs.count(), "confirmees": confirmees_qs.count(),
+              "interets": Interet.objects.filter(prevenu_le__isnull=True).count()}
+    contexte = {"etape": etape, "compte": compte, "etapes": ETAPES_ADMISSION, "paiements": Inscription.Paiement}
+    if etape == "demandes":
+        contexte["candidatures"] = (Candidature.objects.filter(statut=Candidature.Statut.NOUVELLE)
+                                    .select_related("promotion").order_by("date_reception"))
+        contexte["promotions"] = (Promotion.objects.filter(statut__in=Promotion.STATUTS_ADMISSION)
+                                  .select_related("formation").order_by("-date_debut"))
+    elif etape == "a_confirmer":
+        lignes = list(a_confirmer_qs)
+        for i in lignes:
+            i.admission = workflow.etat_admission(i)
+        contexte["inscriptions"] = lignes
+    elif etape == "confirmees":
+        contexte["inscriptions"] = confirmees_qs
+    elif etape == "historique":
+        contexte["candidatures"] = (Candidature.objects.exclude(statut=Candidature.Statut.NOUVELLE)
+                                    .select_related("promotion", "utilisateur", "traitee_par")[:200])
+    else:
         groupes = {}
         for i in Interet.objects.select_related("formation").order_by("formation__titre", "prevenu_le", "-date"):
             groupes.setdefault(i.formation, []).append(i)
-        interets_par_formation = [{"formation": f, "liste": l, "en_attente": [i for i in l if not i.prevenu_le]}
-                                  for f, l in groupes.items()]
-    qs = Candidature.objects.select_related("promotion", "utilisateur", "traitee_par")
-    if filtre in Candidature.Statut.values:
-        qs = qs.filter(statut=filtre)
-    compte = {s: Candidature.objects.filter(statut=s).count() for s in Candidature.Statut.values}
-    return render(request, "comptes/candidatures.html", {
-        "candidatures": qs[:200], "filtre": filtre, "compte": compte, "statuts": Candidature.Statut.choices,
-        "interets_par_formation": interets_par_formation,
-        "nb_interets": Interet.objects.filter(prevenu_le__isnull=True).count(),
-        "promotions": Promotion.objects.filter(statut__in=Promotion.STATUTS_ADMISSION)
-                               .select_related("formation").order_by("-date_debut")})
+        contexte["interets_par_formation"] = [{"formation": f, "liste": l, "en_attente": [i for i in l if not i.prevenu_le]}
+                                              for f, l in groupes.items()]
+    return render(request, "comptes/candidatures.html", contexte)
 
 
 def creer_compte(request):
